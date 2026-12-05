@@ -11,6 +11,7 @@ import { labelLinks, listLabels, pickLabel, type Label } from './labels.js'
 import { cardProgress, loadCards, vcardFile } from './contact-cards.js'
 import { loadStatuses, saveStatus, STATUS_LIFE_MS, statusReplyOf } from './statuses.js'
 import { parseMessage, type MessageRow } from './store.js'
+import { paceGroups, clip } from '../plugins/wagroups.js'
 
 export type MediaType = 'image' | 'video' | 'audio' | 'document' | 'sticker'
 
@@ -317,6 +318,157 @@ export class WaService {
       participants.push({ jid: bareJid(p.id), phone: acc.store.phoneOf(pj) ?? (pj.endsWith('@s.whatsapp.net') ? '+' + userOf(pj) : null), name: await acc.store.nameOf(pj), admin: p.admin ?? null })
     }
     return { jid: g.id, subject: g.subject, description: g.desc ?? null, owner: g.owner ?? null, created: g.creation ? new Date(g.creation * 1000).toISOString() : null, announce: !!g.announce, restrict: !!g.restrict, participants }
+  }
+
+  // ------------------------------------------------------------ group writes (any MCP/REST client, not only plugins)
+  /** Resolve a group input (JID or exact name) to a group JID, failing if it is not a group. */
+  private async resolveGroupJid(acc: WaAccount, input: string): Promise<string> {
+    const jid = await this.resolveChat(acc, input)
+    if (!isGroupJid(jid)) throw new AppError('NOT_A_GROUP', '{0} is not a group', 400, [jid])
+    return jid
+  }
+
+  /** Resolve a person input (phone / JID / name) to a user JID, failing if it is a group. */
+  private async resolveUser(acc: WaAccount, input: string): Promise<string> {
+    const jid = await this.resolveChat(acc, input)
+    if (isGroupJid(jid)) throw new AppError('NOT_A_USER', '{0} is a group, not a person', 400, [input])
+    return jid.endsWith('@s.whatsapp.net') ? acc.resolveRecipient(jid) : jid
+  }
+
+  private async resolveUsers(acc: WaAccount, inputs?: string[]): Promise<string[]> {
+    const out: string[] = []
+    for (const s of inputs ?? []) out.push(await this.resolveUser(acc, s))
+    return [...new Set(out)]
+  }
+
+  /** Add people to a group. Those WhatsApp refuses (their privacy: 403, or left: 408) get the invite link privately. */
+  private async addMembers(acc: WaAccount, group: string, jids: string[]): Promise<{ added: string[]; invited: string[]; failed: string[] }> {
+    const out = { added: [] as string[], invited: [] as string[], failed: [] as string[] }
+    if (!jids.length) return out
+    const sock = acc.requireOpen()
+    const res = (await sock.groupParticipantsUpdate(group, jids, 'add').catch(() => [])) as { status: string; jid?: string }[]
+    const refused: string[] = []
+    jids.forEach((jid, i) => {
+      const r = res.find((x) => x.jid && bareJid(x.jid) === bareJid(jid)) ?? res[i]
+      const st = String(r?.status ?? '')
+      if (st === '200' || st === '409') out.added.push(bareJid(jid))
+      else if (st === '403' || st === '408') refused.push(jid)
+      else out.failed.push(bareJid(jid))
+    })
+    if (refused.length) {
+      const code = await sock.groupInviteCode(group).catch(() => null)
+      const subject = (await acc.refreshGroup(group).catch(() => undefined))?.subject ?? ''
+      for (const jid of refused) {
+        if (!code) {
+          out.failed.push(bareJid(jid))
+          continue
+        }
+        const text = `${subject ? subject + '\n' : ''}https://chat.whatsapp.com/${code}`
+        const sent = await acc.sendRaw(jid, { text }).then(() => true, () => false)
+        ;(sent ? out.invited : out.failed).push(bareJid(jid))
+      }
+    }
+    return out
+  }
+
+  /** Create a new group (optionally with people). Group creation is paced across the whole app to avoid WhatsApp bans. */
+  async createGroup(acc: WaAccount, i: { subject: string; participants?: string[]; description?: string }) {
+    const subject = String(i.subject ?? '').trim()
+    if (!subject) throw new AppError('INVALID_SUBJECT', 'A group name is required', 400)
+    const jids = await this.resolveUsers(acc, i.participants)
+    const sock = acc.requireOpen()
+    await paceGroups()
+    const meta = await sock.groupCreate(clip(subject, 100), [])
+    if (!meta?.id) throw new AppError('GROUP_CREATE_FAILED', 'WhatsApp did not create the group', 502)
+    if (i.description) await sock.groupUpdateDescription(meta.id, i.description).catch(() => undefined)
+    const members = await this.addMembers(acc, meta.id, jids)
+    await acc.refreshGroup(meta.id).catch(() => undefined)
+    return { jid: meta.id, subject, ...members }
+  }
+
+  /** Add/remove members and promote/demote admins of a group (the number must be an admin). */
+  async updateGroupParticipants(acc: WaAccount, i: { group: string; add?: string[]; remove?: string[]; promote?: string[]; demote?: string[] }) {
+    const group = await this.resolveGroupJid(acc, i.group)
+    if (!i.add?.length && !i.remove?.length && !i.promote?.length && !i.demote?.length)
+      throw new AppError('NOTHING_TO_DO', 'Nothing to change: add, remove, promote or demote at least one person', 400)
+    const sock = acc.requireOpen()
+    const result: Record<string, unknown> = { group }
+    if (i.add?.length) result.added = await this.addMembers(acc, group, await this.resolveUsers(acc, i.add))
+    for (const [key, action, list] of [['removed', 'remove', i.remove], ['promoted', 'promote', i.promote], ['demoted', 'demote', i.demote]] as const) {
+      if (!list?.length) continue
+      const jids = await this.resolveUsers(acc, list)
+      await sock.groupParticipantsUpdate(group, jids, action)
+      result[key] = jids.map((j) => bareJid(j))
+    }
+    await acc.refreshGroup(group).catch(() => undefined)
+    return result
+  }
+
+  /** Change a group: name, description, who can send/edit info, and the join/add policy (the number must be an admin). */
+  async updateGroupSettings(acc: WaAccount, i: { group: string; subject?: string; description?: string; announce?: boolean; locked?: boolean; joinApproval?: boolean; memberAddMode?: 'admins' | 'everyone' }) {
+    const group = await this.resolveGroupJid(acc, i.group)
+    const sock = acc.requireOpen()
+    const changed: string[] = []
+    if (i.subject !== undefined) {
+      const s = String(i.subject).trim()
+      if (!s) throw new AppError('INVALID_SUBJECT', 'A group name is required', 400)
+      await sock.groupUpdateSubject(group, clip(s, 100))
+      changed.push('subject')
+    }
+    if (i.description !== undefined) {
+      await sock.groupUpdateDescription(group, i.description)
+      changed.push('description')
+    }
+    if (i.announce !== undefined) {
+      await sock.groupSettingUpdate(group, i.announce ? 'announcement' : 'not_announcement')
+      changed.push('announce')
+    }
+    if (i.locked !== undefined) {
+      await sock.groupSettingUpdate(group, i.locked ? 'locked' : 'unlocked')
+      changed.push('locked')
+    }
+    if (i.joinApproval !== undefined) {
+      await sock.groupJoinApprovalMode(group, i.joinApproval ? 'on' : 'off')
+      changed.push('joinApproval')
+    }
+    if (i.memberAddMode !== undefined) {
+      await sock.groupMemberAddMode(group, i.memberAddMode === 'admins' ? 'admin_add' : 'all_member_add')
+      changed.push('memberAddMode')
+    }
+    if (!changed.length) throw new AppError('GROUP_SETTINGS_EMPTY', 'Nothing to change: give a name, a description or a setting', 400)
+    await acc.refreshGroup(group).catch(() => undefined)
+    return { group, changed }
+  }
+
+  /** Get, or revoke and recreate, a group invite link (the number must be an admin). */
+  async groupInvite(acc: WaAccount, i: { group: string; revoke?: boolean }) {
+    const group = await this.resolveGroupJid(acc, i.group)
+    const sock = acc.requireOpen()
+    const code = i.revoke ? await sock.groupRevokeInvite(group) : await sock.groupInviteCode(group)
+    if (!code) throw new AppError('INVITE_FAILED', 'Could not get the invite link (is this number an admin of the group?)', 502)
+    return { group, code, link: `https://chat.whatsapp.com/${code}`, revoked: !!i.revoke }
+  }
+
+  /** Join a group from an invite link or code. If the group needs approval, this sends a join request. */
+  async joinGroup(acc: WaAccount, i: { invite: string }) {
+    const sock = acc.requireOpen()
+    const code = String(i.invite ?? '')
+      .trim()
+      .replace(/^https?:\/\/chat\.whatsapp\.com\//i, '')
+      .replace(/^.*\//, '')
+    if (!code) throw new AppError('INVALID_INVITE', 'An invite link or code is required', 400)
+    const group = await sock.groupAcceptInvite(code).catch((e) => {
+      throw new AppError('JOIN_FAILED', 'Could not join with this invite: {0}', 502, [String((e as Error)?.message ?? e)])
+    })
+    if (group) await acc.refreshGroup(group).catch(() => undefined)
+    return { joined: !!group, group: group ?? null }
+  }
+
+  /** Leave a group (it stays for everyone else). */
+  async leaveGroup(acc: WaAccount, i: { group: string }) {
+    const group = await this.resolveGroupJid(acc, i.group)
+    await acc.requireOpen().groupLeave(group)
+    return { group, left: true }
   }
 
   // ------------------------------------------------------------ writes

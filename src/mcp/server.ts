@@ -338,6 +338,106 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
   )
 
   tool(
+    'whatsapp_create_group',
+    'Create group',
+    'Create a new WhatsApp group as the owner, with a name and, optionally, people to add (phone numbers, JIDs or exact contact names). People whose privacy blocks being added get the invite link in a private message. Group creation is rate-limited to avoid WhatsApp bans. Confirm the name and the people with the user first.',
+    'send',
+    {
+      subject: z.string().min(1).max(100).describe(L('Group name (1–100 characters)')),
+      participants: z.array(z.string()).optional().describe(L('People to add: phone numbers, JIDs or exact contact names')),
+      description: z.string().max(2000).optional().describe(L('Group description')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) => app.svc.createGroup(acc(a.account), { subject: a.subject, participants: a.participants, description: a.description }),
+  )
+
+  tool(
+    'whatsapp_group_participants',
+    'Add or remove group members',
+    'Add or remove people in a WhatsApp group, and make them admins (promote) or remove admin (demote). The number must be an admin of the group. People whose privacy blocks being added get the invite link in a private message. Confirm with the user first.',
+    'send',
+    {
+      group: z.string().describe(L('Group JID (…@g.us) or exact group name')),
+      add: z.array(z.string()).optional().describe(L('People to add (phone numbers, JIDs or names)')),
+      remove: z.array(z.string()).optional().describe(L('People to remove (phone numbers, JIDs or names)')),
+      promote: z.array(z.string()).optional().describe(L('People to make admin (phone numbers, JIDs or names)')),
+      demote: z.array(z.string()).optional().describe(L('Admins to remove admin from (phone numbers, JIDs or names)')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) => app.svc.updateGroupParticipants(acc(a.account), { group: a.group, add: a.add, remove: a.remove, promote: a.promote, demote: a.demote }),
+  )
+
+  tool(
+    'whatsapp_group_settings',
+    'Change group settings',
+    'Change a WhatsApp group: its name, its description, and who can do what — who can send messages (only admins or everyone), who can edit the group info, and whether people joining via the invite link need admin approval, or members can only be added by admins. The number must be an admin. Confirm with the user first.',
+    'send',
+    {
+      group: z.string().describe(L('Group JID (…@g.us) or exact group name')),
+      subject: z.string().min(1).max(100).optional().describe(L('New group name (1–100 characters)')),
+      description: z.string().max(2000).optional().describe(L('New group description (empty string clears it)')),
+      announce: z.boolean().optional().describe(L('true = only admins can send messages, false = everyone can')),
+      locked: z.boolean().optional().describe(L('true = only admins can edit the group info, false = everyone can')),
+      join_approval: z.boolean().optional().describe(L('true = people joining via the invite link need admin approval')),
+      member_add_mode: z.enum(['admins', 'everyone']).optional().describe(L('Who can add members: admins or everyone')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) =>
+      app.svc.updateGroupSettings(acc(a.account), {
+        group: a.group,
+        subject: a.subject,
+        description: a.description,
+        announce: a.announce,
+        locked: a.locked,
+        joinApproval: a.join_approval,
+        memberAddMode: a.member_add_mode,
+      }),
+  )
+
+  tool(
+    'whatsapp_group_invite',
+    'Group invite link',
+    'Get the invite link of a WhatsApp group, or revoke it (revoke makes a new link and kills the old one). The number must be an admin of the group.',
+    'send',
+    {
+      group: z.string().describe(L('Group JID (…@g.us) or exact group name')),
+      revoke: z.boolean().optional().describe(L('true = revoke the current link and create a new one')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async (a) => app.svc.groupInvite(acc(a.account), { group: a.group, revoke: a.revoke }),
+  )
+
+  tool(
+    'whatsapp_join_group',
+    'Join a group by invite',
+    'Join a WhatsApp group from its invite link or code. If the group needs admin approval, this sends a join request instead.',
+    'send',
+    {
+      invite: z.string().min(1).describe(L('Invite link (https://chat.whatsapp.com/…) or just its code')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) => app.svc.joinGroup(acc(a.account), { invite: a.invite }),
+  )
+
+  tool(
+    'whatsapp_leave_group',
+    'Leave group',
+    'Leave a WhatsApp group. The group stays for everyone else.',
+    'send',
+    {
+      group: z.string().describe(L('Group JID (…@g.us) or exact group name')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
+    async (a) => app.svc.leaveGroup(acc(a.account), { group: a.group }),
+  )
+
+  tool(
     'whatsapp_send_text',
     'Send text message',
     'Send a WhatsApp text message as the owner. Confirm recipient and text with the user first.',

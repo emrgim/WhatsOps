@@ -2,7 +2,7 @@
 
 <!-- Generated from the MCP server by `npm run skill`: do not edit by hand. -->
 
-32 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
+38 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
 
 ## What the server tells every agent on connect
 
@@ -164,6 +164,87 @@ List the WhatsApp groups this number participates in.
 Scope `read` · reads only
 
 Group metadata with participants (names, phone numbers, admins).
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | string | yes | Group JID (…@g.us) or exact group name |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+## Manage groups
+
+### `whatsapp_create_group` — Create group
+
+Scope `send` · changes WhatsApp
+
+Create a new WhatsApp group as the owner, with a name and, optionally, people to add (phone numbers, JIDs or exact contact names). People whose privacy blocks being added get the invite link in a private message. Group creation is rate-limited to avoid WhatsApp bans. Confirm the name and the people with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `subject` | string (1–100 chars) | yes | Group name (1–100 characters) |
+| `participants` | string[] | no | People to add: phone numbers, JIDs or exact contact names |
+| `description` | string (max 2000 chars) | no | Group description |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_group_participants` — Add or remove group members
+
+Scope `send` · changes WhatsApp
+
+Add or remove people in a WhatsApp group, and make them admins (promote) or remove admin (demote). The number must be an admin of the group. People whose privacy blocks being added get the invite link in a private message. Confirm with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | string | yes | Group JID (…@g.us) or exact group name |
+| `add` | string[] | no | People to add (phone numbers, JIDs or names) |
+| `remove` | string[] | no | People to remove (phone numbers, JIDs or names) |
+| `promote` | string[] | no | People to make admin (phone numbers, JIDs or names) |
+| `demote` | string[] | no | Admins to remove admin from (phone numbers, JIDs or names) |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_group_settings` — Change group settings
+
+Scope `send` · changes WhatsApp
+
+Change a WhatsApp group: its name, its description, and who can do what — who can send messages (only admins or everyone), who can edit the group info, and whether people joining via the invite link need admin approval, or members can only be added by admins. The number must be an admin. Confirm with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | string | yes | Group JID (…@g.us) or exact group name |
+| `subject` | string (1–100 chars) | no | New group name (1–100 characters) |
+| `description` | string (max 2000 chars) | no | New group description (empty string clears it) |
+| `announce` | boolean | no | true = only admins can send messages, false = everyone can |
+| `locked` | boolean | no | true = only admins can edit the group info, false = everyone can |
+| `join_approval` | boolean | no | true = people joining via the invite link need admin approval |
+| `member_add_mode` | "admins" \| "everyone" | no | Who can add members: admins or everyone |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_group_invite` — Group invite link
+
+Scope `send` · changes WhatsApp
+
+Get the invite link of a WhatsApp group, or revoke it (revoke makes a new link and kills the old one). The number must be an admin of the group.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | string | yes | Group JID (…@g.us) or exact group name |
+| `revoke` | boolean | no | true = revoke the current link and create a new one |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_join_group` — Join a group by invite
+
+Scope `send` · changes WhatsApp
+
+Join a WhatsApp group from its invite link or code. If the group needs admin approval, this sends a join request instead.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `invite` | string (not empty) | yes | Invite link (https://chat.whatsapp.com/…) or just its code |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_leave_group` — Leave group
+
+Scope `send` · changes WhatsApp, cannot be undone
+
+Leave a WhatsApp group. The group stays for everyone else.
 
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|

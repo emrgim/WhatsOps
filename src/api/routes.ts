@@ -669,6 +669,75 @@ export function registerRoutes(fastify: FastifyInstance, app: App): void {
     app.svc.getGroup(accountFor(app, P(req), req.query.account), req.params.jid),
   )
 
+  f.post(
+    '/v1/groups',
+    {
+      preHandler: guard('send'),
+      schema: { ...tags('Groups'), summary: 'Create a group', body: z.object({ subject: z.string().min(1).max(100), participants: z.array(z.string()).optional(), description: z.string().max(2000).optional(), account: acct }) },
+    },
+    async (req) => app.svc.createGroup(accountFor(app, P(req), req.body.account), req.body),
+  )
+
+  f.post(
+    '/v1/groups/join',
+    { preHandler: guard('send'), schema: { ...tags('Groups'), summary: 'Join a group by invite link or code', body: z.object({ invite: z.string().min(1), account: acct }) } },
+    async (req) => app.svc.joinGroup(accountFor(app, P(req), req.body.account), req.body),
+  )
+
+  f.post(
+    '/v1/groups/:jid/participants',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Groups'),
+        summary: 'Add/remove members, promote/demote admins',
+        params: z.object({ jid: z.string() }),
+        body: z.object({ add: z.array(z.string()).optional(), remove: z.array(z.string()).optional(), promote: z.array(z.string()).optional(), demote: z.array(z.string()).optional(), account: acct }),
+      },
+    },
+    async (req) => app.svc.updateGroupParticipants(accountFor(app, P(req), req.body.account), { group: req.params.jid, ...req.body }),
+  )
+
+  f.post(
+    '/v1/groups/:jid/settings',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Groups'),
+        summary: 'Change group name, description and policy',
+        params: z.object({ jid: z.string() }),
+        body: z.object({
+          subject: z.string().min(1).max(100).optional(),
+          description: z.string().max(2000).optional(),
+          announce: z.boolean().optional(),
+          locked: z.boolean().optional(),
+          joinApproval: z.boolean().optional(),
+          memberAddMode: z.enum(['admins', 'everyone']).optional(),
+          account: acct,
+        }),
+      },
+    },
+    async (req) => app.svc.updateGroupSettings(accountFor(app, P(req), req.body.account), { group: req.params.jid, ...req.body }),
+  )
+
+  f.get(
+    '/v1/groups/:jid/invite',
+    { preHandler: guard('read'), schema: { ...tags('Groups'), summary: 'Get the group invite link', params: z.object({ jid: z.string() }), querystring: z.object({ account: acct }) } },
+    async (req) => app.svc.groupInvite(accountFor(app, P(req), req.query.account), { group: req.params.jid }),
+  )
+
+  f.post(
+    '/v1/groups/:jid/invite',
+    { preHandler: guard('send'), schema: { ...tags('Groups'), summary: 'Revoke and recreate the group invite link', params: z.object({ jid: z.string() }), body: z.object({ revoke: z.boolean().optional(), account: acct }) } },
+    async (req) => app.svc.groupInvite(accountFor(app, P(req), req.body.account), { group: req.params.jid, revoke: req.body.revoke ?? true }),
+  )
+
+  f.post(
+    '/v1/groups/:jid/leave',
+    { preHandler: guard('send'), schema: { ...tags('Groups'), summary: 'Leave a group', params: z.object({ jid: z.string() }), body: z.object({ account: acct }).partial() } },
+    async (req) => app.svc.leaveGroup(accountFor(app, P(req), req.body?.account), { group: req.params.jid }),
+  )
+
   // ------------------------------------------------------------------ events (SSE)
   f.get(
     '/v1/events',

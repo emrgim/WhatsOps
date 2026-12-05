@@ -141,6 +141,17 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | `whatsapp_list_groups` | read | List the WhatsApp groups this number participates in. |
 | `whatsapp_get_group` | read | Group metadata with participants (names, phone numbers, admins). |
 
+**Manage groups**
+
+| Tool | Scope | What it does |
+|---|---|---|
+| `whatsapp_create_group` | send | Create a new WhatsApp group as the owner, with a name and, optionally, people to add (phone numbers, JIDs or exact contact names). |
+| `whatsapp_group_participants` | send | Add or remove people in a WhatsApp group, and make them admins (promote) or remove admin (demote). |
+| `whatsapp_group_settings` | send | Change a WhatsApp group: its name, its description, and who can do what — who can send messages (only admins or everyone), who can edit the group info, and whether people joining via the invite link need admin approval, or members can only be added by admins. |
+| `whatsapp_group_invite` | send | Get the invite link of a WhatsApp group, or revoke it (revoke makes a new link and kills the old one). |
+| `whatsapp_join_group` | send | Join a WhatsApp group from its invite link or code. |
+| `whatsapp_leave_group` | send | Leave a WhatsApp group. |
+
 **Send**
 
 | Tool | Scope | What it does |
