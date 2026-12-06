@@ -2,7 +2,7 @@
 
 <!-- Generated from the MCP server by `npm run skill`: do not edit by hand. -->
 
-38 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
+40 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
 
 ## What the server tells every agent on connect
 
@@ -217,6 +217,19 @@ Change a WhatsApp group: its name, its description, and who can do what — who 
 | `member_add_mode` | "admins" \| "everyone" | no | Who can add members: admins or everyone |
 | `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
 
+### `whatsapp_group_photo` — Change group photo
+
+Scope `send` · changes WhatsApp
+
+Set or remove a WhatsApp group's profile photo (an http(s) image URL, a data: URL or base64). The number must be an admin of the group. Confirm with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `group` | string | yes | Group JID (…@g.us) or exact group name |
+| `photo` | string | no | New group photo: http(s) image URL, data: URL or base64 |
+| `remove` | boolean | no | Remove the group photo |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
 ### `whatsapp_group_invite` — Group invite link
 
 Scope `send` · changes WhatsApp
@@ -384,6 +397,21 @@ Delete (revoke) a message for everyone.
 |---|---|---|---|
 | `chat` | string | yes | Chat: phone number, JID or exact chat name |
 | `message_id` | string | yes | Message id |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_pin_message` — Pin or unpin a message
+
+Scope `send` · changes WhatsApp
+
+Pin or unpin a WhatsApp message in a chat or a group. A pin lasts 24 hours, 7 days or 30 days. In a group the number must be an admin. Pass text instead of message_id to send that text and pin it. Confirm with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `chat` | string | yes | Chat: phone number, JID or exact chat name |
+| `message_id` | string (not empty) | no | Message id of the message to pin or unpin |
+| `text` | string (1–65000 chars) | no | Text to send and then pin, instead of message_id |
+| `action` | "pin" \| "unpin" | yes | pin or unpin |
+| `duration` | "24h" \| "7d" \| "30d" | no | How long the pin lasts: 24h, 7d or 30d (required when pinning) |
 | `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
 
 ### `whatsapp_set_disappearing` — Set disappearing messages

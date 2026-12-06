@@ -615,6 +615,33 @@ export function registerRoutes(fastify: FastifyInstance, app: App): void {
   )
 
   f.post(
+    '/v1/messages/pin',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Send'),
+        summary: 'Pin or unpin a message (24h, 7d or 30d). In a group the number must be an admin.',
+        body: z.object({
+          chat: z.string(),
+          messageId: z.string().optional(),
+          text: z.string().min(1).optional(),
+          action: z.enum(['pin', 'unpin']),
+          duration: z.enum(['24h', '7d', '30d']).optional(),
+          account: acct,
+        }),
+      },
+    },
+    async (req) =>
+      app.svc.pinMessage(accountFor(app, P(req), req.body.account), {
+        chat: req.body.chat,
+        messageId: req.body.messageId,
+        text: req.body.text,
+        pin: req.body.action === 'pin',
+        duration: req.body.duration,
+      }),
+  )
+
+  f.post(
     '/v1/chats/disappearing',
     {
       preHandler: guard('send'),
@@ -718,6 +745,29 @@ export function registerRoutes(fastify: FastifyInstance, app: App): void {
       },
     },
     async (req) => app.svc.updateGroupSettings(accountFor(app, P(req), req.body.account), { group: req.params.jid, ...req.body }),
+  )
+
+  f.put(
+    '/v1/groups/:jid/photo',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Groups'),
+        summary: 'Set the group photo (image url or base64). The number must be an admin.',
+        params: z.object({ jid: z.string() }),
+        body: z.object({ url: z.string().optional(), base64: z.string().optional(), account: acct }),
+      },
+    },
+    async (req) => app.svc.updateGroupPhoto(accountFor(app, P(req), req.body.account), { group: req.params.jid, photo: await imageFrom(req.body) }),
+  )
+
+  f.delete(
+    '/v1/groups/:jid/photo',
+    {
+      preHandler: guard('send'),
+      schema: { ...tags('Groups'), summary: 'Remove the group photo. The number must be an admin.', params: z.object({ jid: z.string() }), querystring: z.object({ account: acct }) },
+    },
+    async (req) => app.svc.updateGroupPhoto(accountFor(app, P(req), req.query.account), { group: req.params.jid, photo: null }),
   )
 
   f.get(

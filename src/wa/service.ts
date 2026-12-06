@@ -1,5 +1,6 @@
 import crypto from 'node:crypto'
-import { downloadMediaMessage, getContentType, isWABusinessPlatform, jidNormalizedUser, normalizeMessageContent, type AnyMessageContent, type WAMessageKey } from '@whiskeysockets/baileys'
+import { downloadMediaMessage, getContentType, isWABusinessPlatform, jidNormalizedUser, normalizeMessageContent, proto, type AnyMessageContent, type WAMessageKey } from '@whiskeysockets/baileys'
+import sharp from 'sharp'
 import { sql } from 'kysely'
 import { now, upsert, type DbHandle } from '../db/index.js'
 import { logger } from '../log.js'
@@ -14,6 +15,42 @@ import { parseMessage, type MessageRow } from './store.js'
 import { paceGroups, clip } from '../plugins/wagroups.js'
 
 export type MediaType = 'image' | 'video' | 'audio' | 'document' | 'sticker'
+
+/** How long WhatsApp keeps a pinned message. */
+export const PIN_SECONDS = { '24h': 86400, '7d': 604800, '30d': 2592000 } as const
+export type PinDuration = keyof typeof PIN_SECONDS
+
+type GroupPart = { id: string; phoneNumber?: string | null; lid?: string | null; admin?: string | null; isAdmin?: boolean; isSuperAdmin?: boolean }
+
+/** True when this linked number is an admin of the group (matched by phone JID, LID or phone number). */
+export function accountIsGroupAdmin(me: { me_jid: string | null; me_lid: string | null; phone: string | null }, participants: GroupPart[]): boolean {
+  const ids = new Set([bareJid(me.me_jid), bareJid(me.me_lid)].filter(Boolean))
+  const phone = userOf(me.me_jid) || digits(me.phone ?? '')
+  return participants.some((p) => {
+    const jids = [p.id, p.phoneNumber, p.lid].filter((x): x is string => !!x)
+    const same = jids.some((j) => ids.has(bareJid(j)) || (!!phone && (userOf(j) === phone || digits(j) === phone)))
+    if (!same) return false
+    return p.admin === 'admin' || p.admin === 'superadmin' || !!p.isAdmin || !!p.isSuperAdmin
+  })
+}
+
+function whatsAppDenied(e: unknown): boolean {
+  const err = e as { output?: { statusCode?: number }; message?: string }
+  const code = err?.output?.statusCode
+  return code === 401 || code === 403 || /not-authorized|forbidden/i.test(String(err?.message ?? ''))
+}
+
+async function assertImage(buf: Buffer, maxBytes: number, maxMb: number): Promise<void> {
+  if (!buf.length) throw new AppError('GROUP_PHOTO_EMPTY', 'The photo is empty', 400)
+  if (buf.length > maxBytes) throw new AppError('MEDIA_TOO_LARGE', 'Media larger than {0} MB', 413, [maxMb])
+  try {
+    const meta = await sharp(buf, { failOn: 'none' }).metadata()
+    if (!meta.format) throw new Error('not an image')
+  } catch (e) {
+    if (e instanceof AppError) throw e
+    throw new AppError('GROUP_PHOTO_INVALID', 'The photo is not a valid image', 400)
+  }
+}
 
 function likeOp(h: DbHandle): 'ilike' | 'like' {
   return h.dialect === 'postgres' ? 'ilike' : 'like'
@@ -471,6 +508,45 @@ export class WaService {
     return { group, left: true }
   }
 
+  /** The linked number has to be a group admin. Direct chats are not checked. */
+  private async assertGroupAdmin(acc: WaAccount, jid: string, action: 'photo' | 'pin'): Promise<void> {
+    if (!isGroupJid(jid)) return
+    acc.requireOpen()
+    const meta = await acc.refreshGroup(jid)
+    if (!meta) throw new AppError('GROUP_NOT_FOUND', 'Group {0} not found', 404, [jid])
+    if (accountIsGroupAdmin(acc.row, meta.participants ?? [])) return
+    throw new AppError(
+      'NOT_GROUP_ADMIN',
+      action === 'photo'
+        ? 'This number is not an admin of the group, so it cannot change the group photo'
+        : 'This number is not an admin of the group, so it cannot pin messages',
+      403,
+    )
+  }
+
+  /**
+   * Set or remove a group's profile photo. `photo` null removes it.
+   * WhatsApp only allows this from a group admin (`updateProfilePicture` / `removeProfilePicture` on the group JID).
+   */
+  async updateGroupPhoto(acc: WaAccount, i: { group: string; photo: Buffer | null }) {
+    const group = await this.resolveGroupJid(acc, i.group)
+    await this.assertGroupAdmin(acc, group, 'photo')
+    const sock = acc.requireOpen()
+    try {
+      if (i.photo === null) await sock.removeProfilePicture(group)
+      else {
+        const maxMb = this.settings.get().maxMediaMb
+        await assertImage(i.photo, maxMb * 1024 * 1024, maxMb)
+        await sock.updateProfilePicture(group, i.photo)
+      }
+    } catch (e) {
+      if (e instanceof AppError) throw e
+      if (whatsAppDenied(e)) throw new AppError('NOT_GROUP_ADMIN', 'This number is not an admin of the group, so it cannot change the group photo', 403)
+      throw new AppError('GROUP_PHOTO_FAILED', 'Could not change the group photo: {0}', 502, [String((e as Error)?.message ?? e)])
+    }
+    return { group, photo: i.photo ? 'set' : 'removed' }
+  }
+
   // ------------------------------------------------------------ writes
   private async quoted(acc: WaAccount, chat: string, id?: string) {
     if (!id) return undefined
@@ -745,6 +821,53 @@ export class WaService {
     if (!key.fromMe && !isGroupJid(chat)) throw new AppError('NOT_OWN_MESSAGE', 'Only your own messages can be deleted for everyone', 403)
     await acc.sendRaw(chat, { delete: key })
     return { ok: true, chat, messageId: i.messageId }
+  }
+
+  /**
+   * Pin or unpin a message. WhatsApp allows 24h, 7d or 30d (`pin` + `type` + `time` on sendMessage).
+   * In a group the number must be an admin. `text` sends that text first and pins the new message.
+   */
+  async pinMessage(acc: WaAccount, i: { chat: string; messageId?: string; text?: string; pin: boolean; duration?: PinDuration }) {
+    const text = i.text?.trim() || undefined
+    const messageId = i.messageId?.trim() || undefined
+    if (!i.pin && text) throw new AppError('PIN_TARGET', 'To unpin, pass the message id and not a text', 400)
+    if (text && messageId) throw new AppError('PIN_TARGET', 'Give a message id or a text, not both', 400)
+    if (!i.pin && !messageId) throw new AppError('PIN_TARGET', 'Unpin needs the message id of the pinned message', 400)
+    if (i.pin && !text && !messageId) throw new AppError('PIN_TARGET', 'Give a message id, or a text to send and pin', 400)
+    if (i.pin && !(i.duration && i.duration in PIN_SECONDS)) throw new AppError('PIN_DURATION', 'Say how long to pin it: 24h, 7d or 30d', 400)
+    let chat: string
+    let key: WAMessageKey
+    let id: string
+    let sent = false
+    if (text) {
+      const jid = await this.prepareRecipient(acc, i.chat)
+      await this.assertGroupAdmin(acc, jid, 'pin')
+      const msg = await acc.sendRaw(jid, { text })
+      if (!msg.key?.id) throw new AppError('SEND_FAILED', 'WhatsApp did not return a message', 400)
+      const remote = msg.key.remoteJid || jid
+      key = { ...msg.key, remoteJid: remote }
+      chat = remote
+      id = msg.key.id
+      sent = true
+    } else {
+      const loaded = await this.keyFor(acc, i.chat, messageId!)
+      chat = loaded.chat
+      key = loaded.key
+      id = messageId!
+      this.checkAllowlist(chat)
+      await this.assertGroupAdmin(acc, chat, 'pin')
+    }
+    const content: AnyMessageContent = i.pin
+      ? { pin: key, type: proto.PinInChat.Type.PIN_FOR_ALL, time: PIN_SECONDS[i.duration!] }
+      : { pin: key, type: proto.PinInChat.Type.UNPIN_FOR_ALL }
+    try {
+      await acc.sendRaw(chat, content)
+    } catch (e) {
+      if (e instanceof AppError) throw e
+      if (isGroupJid(chat) && whatsAppDenied(e)) throw new AppError('NOT_GROUP_ADMIN', 'This number is not an admin of the group, so it cannot pin messages', 403)
+      throw new AppError('PIN_FAILED', 'Could not change the pin: {0}', 502, [String((e as Error)?.message ?? e)])
+    }
+    return { ok: true, chat, messageId: id, action: i.pin ? 'pin' : 'unpin', duration: i.pin ? i.duration! : null, sent }
   }
 
   /** Set disappearing-messages duration for a chat and/or the account default for new chats. */
