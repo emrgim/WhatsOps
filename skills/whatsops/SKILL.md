@@ -87,6 +87,7 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 10. **Sending to someone new** can be switched off (`COLD_CONTACT`) or limited to an allowlist (`NOT_ALLOWED`): these are the owner's settings. Tell the user; do not try another way round.
 11. **`whatsops_feedback` becomes a public GitHub issue.** Never put phone numbers, names or message text in it.
 12. Reply to the user in their language.
+13. **Group photo and pins.** `whatsapp_group_photo` sets or removes a group's icon (`photo` is an http(s) URL, a data: URL or base64; `remove: true` clears it). The number must be an admin. `whatsapp_pin_message` pins a message for `24h`, `7d` or `30d`, or unpins it (`action: "unpin"`). In a group the number must be an admin. Pass `text` instead of `message_id` to send that text and pin the new message.
 
 ## 5. Recipes
 
@@ -100,6 +101,8 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 | "Send my position" | `whatsapp_send_location` `latitude`, `longitude`, optional `name`, `address` |
 | "What did the voice note say?" | `whatsapp_transcribe_voice` `message_id` (+ `chat`) |
 | "Who is in the group X?" | `whatsapp_get_group` `group: "X"` (or `whatsapp_list_groups` to find it) |
+| "Set this group's icon" | confirm → `whatsapp_group_photo` `group`, `photo` (http(s) URL, data: URL or base64) or `remove: true` |
+| "Pin STATUS PRELIMINARY in the group" | confirm → `whatsapp_pin_message` `chat`, `text: "STATUS PRELIMINARY"`, `action: "pin"`, `duration: "7d"` (or `message_id` of a message already in the chat; `action: "unpin"` takes it down) |
 | "Which chats are labelled Follow up?" | `whatsapp_list_labels` `label: "Follow up"` (or `whatsapp_list_chats` `label`) |
 | "Move this chat from Lead to New customer" | `whatsapp_label_chat` `remove: ["Lead"]`, `add: ["New customer"]` |
 | "Post a status only for Anna and Luca" | confirm → `whatsapp_post_status` `audience: ["Anna", "Luca"]`, `type`, `text` or `url` |
@@ -148,6 +151,7 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | `whatsapp_create_group` | send | Create a new WhatsApp group as the owner, with a name and, optionally, people to add (phone numbers, JIDs or exact contact names). |
 | `whatsapp_group_participants` | send | Add or remove people in a WhatsApp group, and make them admins (promote) or remove admin (demote). |
 | `whatsapp_group_settings` | send | Change a WhatsApp group: its name, its description, and who can do what — who can send messages (only admins or everyone), who can edit the group info, and whether people joining via the invite link need admin approval, or members can only be added by admins. |
+| `whatsapp_group_photo` | send | Set or remove a WhatsApp group's profile photo (an http(s) image URL, a data: URL or base64). |
 | `whatsapp_group_invite` | send | Get the invite link of a WhatsApp group, or revoke it (revoke makes a new link and kills the old one). |
 | `whatsapp_join_group` | send | Join a WhatsApp group from its invite link or code. |
 | `whatsapp_leave_group` | send | Leave a WhatsApp group. |
@@ -175,6 +179,7 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | `whatsapp_mark_read` | send | Mark a chat (or specific messages) as read — sends blue ticks. |
 | `whatsapp_edit_message` | send | Edit the text of a message previously sent by this number. |
 | `whatsapp_delete_message` | send | Delete (revoke) a message for everyone. |
+| `whatsapp_pin_message` | send | Pin or unpin a WhatsApp message in a chat or a group. |
 | `whatsapp_set_disappearing` | send | Set the disappearing-messages duration for a chat (this posts a system notice in that chat) and/or the account default for new chats. |
 
 **Labels (WhatsApp Business)**

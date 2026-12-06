@@ -398,6 +398,27 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
   )
 
   tool(
+    'whatsapp_group_photo',
+    'Change group photo',
+    'Set or remove a WhatsApp group\'s profile photo (an http(s) image URL, a data: URL or base64). The number must be an admin of the group. Confirm with the user first.',
+    'send',
+    {
+      group: z.string().describe(L('Group JID (…@g.us) or exact group name')),
+      photo: z.string().optional().describe(L('New group photo: http(s) image URL, data: URL or base64')),
+      remove: z.boolean().optional().describe(L('Remove the group photo')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async (a) => {
+      const ac = acc(a.account)
+      if (a.remove) return app.svc.updateGroupPhoto(ac, { group: a.group, photo: null })
+      if (!a.photo) throw new AppError('GROUP_PHOTO_EMPTY', 'Nothing to change: give a photo or remove it', 400)
+      const photo = /^https?:\/\//i.test(a.photo) ? (await app.svc.fetchMedia(a.photo)).buf : Buffer.from(a.photo.replace(/^data:[^;]+;base64,/, ''), 'base64')
+      return app.svc.updateGroupPhoto(ac, { group: a.group, photo })
+    },
+  )
+
+  tool(
     'whatsapp_group_invite',
     'Group invite link',
     'Get the invite link of a WhatsApp group, or revoke it (revoke makes a new link and kills the old one). The number must be an admin of the group.',
@@ -591,6 +612,30 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
     { chat: chatArg, message_id: z.string().describe(L('Message id')), account },
     { readOnlyHint: false, destructiveHint: true, openWorldHint: true },
     async (a) => app.svc.deleteMessage(acc(a.account), { chat: a.chat, messageId: a.message_id }),
+  )
+
+  tool(
+    'whatsapp_pin_message',
+    'Pin or unpin a message',
+    'Pin or unpin a WhatsApp message in a chat or a group. A pin lasts 24 hours, 7 days or 30 days. In a group the number must be an admin. Pass text instead of message_id to send that text and pin it. Confirm with the user first.',
+    'send',
+    {
+      chat: chatArg,
+      message_id: z.string().min(1).optional().describe(L('Message id of the message to pin or unpin')),
+      text: z.string().min(1).max(65000).optional().describe(L('Text to send and then pin, instead of message_id')),
+      action: z.enum(['pin', 'unpin']).describe(L('pin or unpin')),
+      duration: z.enum(['24h', '7d', '30d']).optional().describe(L('How long the pin lasts: 24h, 7d or 30d (required when pinning)')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) =>
+      app.svc.pinMessage(acc(a.account), {
+        chat: a.chat,
+        messageId: a.message_id,
+        text: a.text,
+        pin: a.action === 'pin',
+        duration: a.duration,
+      }),
   )
 
   tool(

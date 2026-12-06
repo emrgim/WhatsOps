@@ -83,7 +83,7 @@ English and Italian: the config page follows the browser language, the server (M
 
 Explained one by one, with parameters, in the [agent skill](skills/whatsops/references/tools.md).
 
-`whatsapp_accounts`, `whatsapp_get_profile`, `whatsapp_update_profile`, `whatsops_feedback`, `currentrms_discussions`, `currentrms_set_sync`, `currentrms_users`, `currentrms_user_invite`, `currentrms_record_group`, `rentman_projects`, `rentman_project_group`, `whatsapp_transcribe_voice`, `whatsapp_list_chats`, `whatsapp_list_labels`, `whatsapp_label_chat`, `whatsapp_get_messages`, `whatsapp_search_messages`, `whatsapp_find_contact`, `whatsapp_check_number`, `whatsapp_list_groups`, `whatsapp_get_group`, `whatsapp_send_text`, `whatsapp_send_media`, `whatsapp_post_status`, `whatsapp_status_views`, `whatsapp_send_location`, `whatsapp_react`, `whatsapp_mark_read`, `whatsapp_edit_message`, `whatsapp_delete_message`, `whatsapp_download_media`.
+`whatsapp_accounts`, `whatsapp_get_profile`, `whatsapp_update_profile`, `whatsops_feedback`, `currentrms_discussions`, `currentrms_set_sync`, `currentrms_users`, `currentrms_user_invite`, `currentrms_record_group`, `rentman_projects`, `rentman_project_group`, `whatsapp_transcribe_voice`, `whatsapp_list_chats`, `whatsapp_list_labels`, `whatsapp_label_chat`, `whatsapp_get_messages`, `whatsapp_search_messages`, `whatsapp_find_contact`, `whatsapp_check_number`, `whatsapp_list_groups`, `whatsapp_get_group`, `whatsapp_group_photo`, `whatsapp_send_text`, `whatsapp_send_media`, `whatsapp_post_status`, `whatsapp_status_views`, `whatsapp_send_location`, `whatsapp_react`, `whatsapp_mark_read`, `whatsapp_edit_message`, `whatsapp_delete_message`, `whatsapp_pin_message`, `whatsapp_download_media`.
 
 ## Install
 
