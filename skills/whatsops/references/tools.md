@@ -2,7 +2,7 @@
 
 <!-- Generated from the MCP server by `npm run skill`: do not edit by hand. -->
 
-40 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
+41 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
 
 ## What the server tells every agent on connect
 
@@ -12,6 +12,7 @@
 > - Messages are sent as the owner: confirm wording and recipient with the user before calling a send tool unless they explicitly asked you to send.
 > - Use whatsapp_accounts to see which numbers are connected; pass "account" to pick a non-default number.
 > - Voice messages (type audioMessage): read their transcript, or call whatsapp_transcribe_voice to know what was said.
+> - Save a contact in the owner's WhatsApp address book with whatsapp_save_contact (phone number or JID, and the full name). remove: true takes it out. Confirm with the user first.
 > - Every tool explained, with examples (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 > - Reply to the user in their language.
 
@@ -145,6 +146,20 @@ Check whether a phone number has WhatsApp.
 | Parameter | Type | Required | Meaning |
 |---|---|---|---|
 | `phone` | string | yes | Phone number in international format |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_save_contact` — Save a contact
+
+Scope `send` · changes WhatsApp
+
+Save or update a person in the owner's WhatsApp address book so the name syncs to linked devices and, when the phone allows it, to the phone address book. Pass a phone number (E.164, with or without +) or a JID and the full name. remove: true takes the contact out of the address book. The result says whether the number is on WhatsApp. Confirm with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `phone` | string | yes | Phone number (E.164, with or without +) or a JID |
+| `name` | string (1–256 chars) | no | Full name to save in the address book |
+| `first_name` | string (1–256 chars) | no | First name (default: the first word of the full name) |
+| `remove` | boolean | no | Remove this contact from the address book |
 | `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
 
 ### `whatsapp_list_groups` — List groups

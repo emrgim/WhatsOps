@@ -24,7 +24,7 @@ export const SKILL_FILE_URL = `${REPO_URL}/raw/main/skills/${SKILL_NAME}.skill`
 export const TOOL_SECTIONS: [string, string[]][] = [
   ['Numbers and profile', ['whatsapp_accounts', 'whatsapp_get_profile', 'whatsapp_update_profile']],
   ['Read chats and messages', ['whatsapp_list_chats', 'whatsapp_get_messages', 'whatsapp_search_messages', 'whatsapp_download_media', 'whatsapp_transcribe_voice']],
-  ['Contacts and groups', ['whatsapp_find_contact', 'whatsapp_check_number', 'whatsapp_list_groups', 'whatsapp_get_group']],
+  ['Contacts and groups', ['whatsapp_find_contact', 'whatsapp_check_number', 'whatsapp_save_contact', 'whatsapp_list_groups', 'whatsapp_get_group']],
   ['Manage groups', ['whatsapp_create_group', 'whatsapp_group_participants', 'whatsapp_group_settings', 'whatsapp_group_photo', 'whatsapp_group_invite', 'whatsapp_join_group', 'whatsapp_leave_group']],
   ['Send', ['whatsapp_send_text', 'whatsapp_send_media', 'whatsapp_send_location']],
   ['Statuses (stories)', ['whatsapp_post_status', 'whatsapp_status_views']],

@@ -318,6 +318,22 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
   )
 
   tool(
+    'whatsapp_save_contact',
+    'Save a contact',
+    'Save or update a person in the owner\'s WhatsApp address book so the name syncs to linked devices and, when the phone allows it, to the phone address book. Pass a phone number (E.164, with or without +) or a JID and the full name. remove: true takes the contact out of the address book. The result says whether the number is on WhatsApp. Confirm with the user first.',
+    'send',
+    {
+      phone: z.string().describe(L('Phone number (E.164, with or without +) or a JID')),
+      name: z.string().min(1).max(256).optional().describe(L('Full name to save in the address book')),
+      first_name: z.string().min(1).max(256).optional().describe(L('First name (default: the first word of the full name)')),
+      remove: z.boolean().optional().describe(L('Remove this contact from the address book')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    async (a) => app.svc.saveContact(acc(a.account), { phone: a.phone, name: a.name, firstName: a.first_name, remove: a.remove }),
+  )
+
+  tool(
     'whatsapp_list_groups',
     'List groups',
     'List the WhatsApp groups this number participates in.',

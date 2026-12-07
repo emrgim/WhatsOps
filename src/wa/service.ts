@@ -5,7 +5,7 @@ import { sql } from 'kysely'
 import { now, upsert, type DbHandle } from '../db/index.js'
 import { logger } from '../log.js'
 import type { Settings } from '../settings.js'
-import { AppError, bareJid, digits, isGroupJid, toJid, userOf } from '../util.js'
+import { AppError, bareJid, digits, isGroupJid, isLidJid, isPnJid, toJid, userOf } from '../util.js'
 import type { WaAccount } from './account.js'
 import type { AccountManager } from './manager.js'
 import { labelLinks, listLabels, pickLabel, type Label } from './labels.js'
@@ -58,6 +58,18 @@ function likeOp(h: DbHandle): 'ilike' | 'like' {
 
 function escLike(s: string): string {
   return s.replace(/[\\%_]/g, (m) => '\\' + m)
+}
+
+/** WhatsApp contact names are short; the first name defaults to the first word of the full name. */
+const CONTACT_NAME_MAX = 256
+
+function contactNames(full?: string, first?: string): { fullName: string; firstName: string } {
+  const fullName = full?.trim() ?? ''
+  if (!fullName) throw new AppError('CONTACT_NAME', 'A name is required to save a contact', 400)
+  if (fullName.length > CONTACT_NAME_MAX) throw new AppError('CONTACT_NAME', 'The name is too long (max {0} characters)', 400, [CONTACT_NAME_MAX])
+  const given = first?.trim() ?? ''
+  if (given.length > CONTACT_NAME_MAX) throw new AppError('CONTACT_NAME', 'The first name is too long (max {0} characters)', 400, [CONTACT_NAME_MAX])
+  return { fullName, firstName: given || fullName.split(/\s+/)[0] }
 }
 
 export class WaService {
@@ -331,6 +343,104 @@ export class WaService {
       if (!seen.has(c.jid)) seen.set(c.jid, { jid: c.jid, name: c.name, phone: c.is_group ? null : acc.store.phoneOf(c.jid), isGroup: !!c.is_group, savedName: null, pushName: null, lid: null })
     }
     return [...seen.values()].slice(0, limit)
+  }
+
+  /**
+   * Save, update or remove a person in the owner's WhatsApp address book.
+   *
+   * Baileys `addOrEditContact` / `removeContact` (Socket/chats.js) send an app-state patch:
+   * collection `critical_unblock_low`, index `['contact', jid]`, apiVersion 2, operation SET or
+   * REMOVE. The contact payload is `proto.SyncActionValue.IContactAction`: `fullName`, `firstName`,
+   * `lidJid` when we know it, and `saveOnPrimaryAddressbook: true` so the phone's WhatsApp can copy
+   * it into the primary address book. Linked devices receive the same patch. This server does not
+   * write the phone's OS contacts database itself — that copy happens on the phone, and only if
+   * WhatsApp there is allowed to change contacts. `pnJid` is left unset: when the index jid is
+   * already the phone JID, WhatsApp stores that field empty.
+   *
+   * The local `contacts.name` (and the 1:1 chat title) is updated in this call, so
+   * `whatsapp_find_contact` shows the saved name without waiting for the app-state echo.
+   * A number that is not on WhatsApp is not saved: there is no WhatsApp jid to sync.
+   * Removing still targets the phone jid, so an address-book entry can be dropped after the
+   * account is gone.
+   */
+  async saveContact(acc: WaAccount, i: { phone: string; name?: string; firstName?: string; remove?: boolean }) {
+    const { pn, lidHint } = await this.resolveContactPn(acc, i.phone)
+    const names = i.remove ? null : contactNames(i.name, i.firstName)
+    const sock = acc.requireOpen()
+    const n = userOf(pn)
+    const hit = (await sock.onWhatsApp(n))?.[0]
+    const onWhatsApp = !!hit?.exists
+    const jid = hit?.jid ? bareJid(hit.jid) : onWhatsApp ? pn : null
+    let lid = lidHint ?? acc.store.lidForPn(pn) ?? null
+    if (onWhatsApp && jid) {
+      try {
+        const mapped = await sock.signalRepository.lidMapping.getLIDForPN(jid)
+        if (mapped) lid = bareJid(mapped)
+      } catch {
+        /* the phone JID is enough; lidJid is optional */
+      }
+    }
+    const phone = '+' + n
+    // A save needs a WhatsApp jid to sync. A remove still targets the phone jid we were given:
+    // the address-book entry can outlive the account.
+    if (!i.remove && (!onWhatsApp || !jid)) {
+      return { jid: null, phone, name: null, firstName: null, onWhatsApp: false, saved: false, removed: false, lid }
+    }
+    const target = jid ?? pn
+    const sync = i.remove ? sock.removeContact : sock.addOrEditContact
+    if (typeof sync !== 'function') throw new AppError('CONTACT_SAVE_FAILED', 'This WhatsApp connection cannot edit the address book', 502)
+    const savedName = names?.fullName ?? null
+    const savedFirst = names?.firstName ?? null
+    try {
+      if (i.remove) await sock.removeContact(target)
+      else {
+        await sock.addOrEditContact(target, {
+          fullName: savedName!,
+          firstName: savedFirst!,
+          saveOnPrimaryAddressbook: true,
+          ...(lid ? { lidJid: lid } : {}),
+        })
+      }
+    } catch (e) {
+      if (e instanceof AppError) throw e
+      throw new AppError('CONTACT_SAVE_FAILED', i.remove ? 'Could not remove the contact: {0}' : 'Could not save the contact: {0}', 502, [String((e as Error)?.message ?? e)])
+    }
+    await acc.store.setSavedName(target, i.remove ? null : savedName, { lid })
+    return {
+      jid: target,
+      phone,
+      name: i.remove ? null : savedName,
+      firstName: i.remove ? null : savedFirst,
+      onWhatsApp,
+      saved: !i.remove,
+      removed: !!i.remove,
+      lid,
+    }
+  }
+
+  /** Phone number or person JID → the phone JID (`…@s.whatsapp.net`) and a LID hint, if we have one. */
+  private async resolveContactPn(acc: WaAccount, input: string): Promise<{ pn: string; lidHint: string | null }> {
+    const s = String(input ?? '').trim()
+    if (!s) throw new AppError('INVALID_RECIPIENT', 'Recipient is empty', 400)
+    const looksLikeId = s.includes('@') || /^[+\d][\d\s().-]{5,}$/.test(s)
+    if (!looksLikeId) throw new AppError('INVALID_RECIPIENT', '"{0}" is not a valid phone number (use international format, e.g. +971501234567)', 400, [s])
+    const jid = toJid(s)
+    if (isGroupJid(jid)) throw new AppError('NOT_A_USER', '{0} is a group, not a person', 400, [s])
+    if (isPnJid(jid)) return { pn: jid, lidHint: acc.store.lidForPn(jid) ?? null }
+    if (isLidJid(jid)) {
+      let pn = acc.store.pnForLid(jid) ?? null
+      if (!pn) {
+        try {
+          const mapped = await acc.requireOpen().signalRepository.lidMapping.getPNForLID(jid)
+          if (mapped) pn = bareJid(mapped)
+        } catch {
+          pn = null
+        }
+      }
+      if (!pn || !isPnJid(pn)) throw new AppError('INVALID_RECIPIENT', 'No phone number is known for {0}. Use the phone number in international format.', 400, [jid])
+      return { pn, lidHint: jid }
+    }
+    throw new AppError('NOT_A_USER', '{0} is not a person', 400, [s])
   }
 
   async listGroups(acc: WaAccount, o: { query?: string; refresh?: boolean }) {
