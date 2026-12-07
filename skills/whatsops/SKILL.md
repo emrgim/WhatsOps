@@ -88,6 +88,7 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 11. **`whatsops_feedback` becomes a public GitHub issue.** Never put phone numbers, names or message text in it.
 12. Reply to the user in their language.
 13. **Group photo and pins.** `whatsapp_group_photo` sets or removes a group's icon (`photo` is an http(s) URL, a data: URL or base64; `remove: true` clears it). The number must be an admin. `whatsapp_pin_message` pins a message for `24h`, `7d` or `30d`, or unpins it (`action: "unpin"`). In a group the number must be an admin. Pass `text` instead of `message_id` to send that text and pin the new message.
+14. **Address book.** `whatsapp_save_contact` saves or updates a contact on WhatsApp (`phone` is E.164 with or without `+`, or a JID; `name` is the full name; `first_name` is optional). `remove: true` takes it out. The result includes the JID, the saved name and `onWhatsApp`. A number that is not on WhatsApp is not saved. The change syncs to the owner's linked devices. The phone's own address book is updated only when WhatsApp on that phone is allowed to change contacts (`saveOnPrimaryAddressbook`); this server does not write the phone's contacts database itself.
 
 ## 5. Recipes
 
@@ -109,6 +110,7 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 | "Who saw my story?" / "who liked it?" | `whatsapp_status_views` (`people` = who saw and liked how many of its statuses; each status has `viewers`, `likedBy`, `replies` and `notViewed`) |
 | "Make this chat's messages disappear after a week" | confirm → `whatsapp_set_disappearing` `chat`, `seconds: 604800` |
 | "Is +39… on WhatsApp?" | `whatsapp_check_number` |
+| "Save this number as Ada Lovelace" | confirm → `whatsapp_save_contact` `phone` (E.164 or JID), `name: "Ada Lovelace"` (optional `first_name`; `remove: true` takes the contact out of the address book) |
 
 The Current RMS and Rentman tools work only after the owner connects that plugin in **Connectors → Plugins**. Before that they answer `Connect Current RMS first` / `Connect Rentman first`.
 
@@ -141,6 +143,7 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 |---|---|---|
 | `whatsapp_find_contact` | read | Find contacts, chats and groups by name or (partial) phone number. |
 | `whatsapp_check_number` | read | Check whether a phone number has WhatsApp. |
+| `whatsapp_save_contact` | send | Save or update a person in the owner's WhatsApp address book so the name syncs to linked devices and, when the phone allows it, to the phone address book. |
 | `whatsapp_list_groups` | read | List the WhatsApp groups this number participates in. |
 | `whatsapp_get_group` | read | Group metadata with participants (names, phone numbers, admins). |
 
@@ -221,6 +224,8 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | `ACCOUNT_NOT_FOUND`, `NO_ACCOUNT` | Wrong `account`, or no number yet | `whatsapp_accounts` |
 | `CHAT_NOT_FOUND`, `AMBIGUOUS_CHAT` | No chat, or several chats, with that name | `whatsapp_find_contact`, then the phone number or JID |
 | `NOT_ON_WHATSAPP` | That phone number has no WhatsApp | Tell the user |
+| `CONTACT_NAME` | A contact save needs a name, or the name is too long | Pass `name` (max 256 characters) |
+| `CONTACT_SAVE_FAILED` | WhatsApp refused the address-book change | Tell the user. The linked device may not have finished app-state sync yet |
 | `FORBIDDEN` | The key or grant lacks a scope, or cannot use that number | The owner changes it in **Connectors** |
 | `COLD_CONTACT`, `NOT_ALLOWED` | The owner's sending settings block this recipient | Tell the user |
 | `NOT_OWN_MESSAGE` | Only the number's own messages can be edited or deleted for everyone | — |

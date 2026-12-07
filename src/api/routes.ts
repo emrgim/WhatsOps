@@ -688,6 +688,37 @@ export function registerRoutes(fastify: FastifyInstance, app: App): void {
     accountFor(app, P(req), req.query.account).checkNumber(req.query.phone),
   )
 
+  f.put(
+    '/v1/contacts',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Contacts'),
+        summary: 'Save or update a contact in the WhatsApp address book (syncs to linked devices)',
+        body: z.object({
+          phone: z.string(),
+          name: z.string().min(1).max(256),
+          firstName: z.string().min(1).max(256).optional(),
+          account: acct,
+        }),
+      },
+    },
+    async (req) => app.svc.saveContact(accountFor(app, P(req), req.body.account), { phone: req.body.phone, name: req.body.name, firstName: req.body.firstName }),
+  )
+
+  f.delete(
+    '/v1/contacts',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Contacts'),
+        summary: 'Remove a contact from the WhatsApp address book',
+        querystring: z.object({ phone: z.string(), account: acct }),
+      },
+    },
+    async (req) => app.svc.saveContact(accountFor(app, P(req), req.query.account), { phone: req.query.phone, remove: true }),
+  )
+
   f.get('/v1/groups', { preHandler: guard('read'), schema: { ...tags('Groups'), summary: 'List groups', querystring: z.object({ q: z.string().optional(), refresh: z.enum(['true', 'false']).optional(), account: acct }) } }, async (req) =>
     app.svc.listGroups(accountFor(app, P(req), req.query.account), { query: req.query.q, refresh: req.query.refresh === 'true' }),
   )

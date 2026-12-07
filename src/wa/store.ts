@@ -506,6 +506,53 @@ export class WaStore {
     if (final.length) await upsertMany(this.h, 'contacts', final, ['account_id', 'jid'])
   }
 
+  /**
+   * Write the address-book name (`contacts.name`) and the matching 1:1 chat title, or clear that
+   * name. Null leaves the push name (`notify`) in place, so a removed contact is no longer found
+   * by the name that was saved.
+   */
+  async setSavedName(jid: string, name: string | null, extra?: { lid?: string | null }): Promise<void> {
+    const pn = this.canonical(bareJid(jid))
+    if (!pn || !isPnJid(pn)) return
+    const lid = extra?.lid && isLidJid(bareJid(extra.lid)) ? bareJid(extra.lid) : (this.lidForPn(pn) ?? null)
+    if (lid) {
+      await this.addLidMappings([{ lid, pn }])
+      await this.mergeLidAliases([lid])
+    }
+    const aliases = this.aliases(pn)
+    const ex = await this.h.db
+      .selectFrom('contacts')
+      .selectAll()
+      .where('account_id', '=', this.accountId)
+      .where((eb) => eb.or([eb('jid', 'in', aliases), eb('pn', 'in', aliases), eb('lid', 'in', aliases)]))
+      .executeTakeFirst()
+    const prev = ex?.name ?? null
+    if (name) {
+      const kept = ex?.data ?? null
+      await this.upsertContacts([{ id: pn, name, lid: lid ?? undefined, phoneNumber: pn }])
+      if (kept != null) await this.h.db.updateTable('contacts').set({ data: kept }).where('account_id', '=', this.accountId).where('jid', '=', pn).execute()
+    } else if (ex) {
+      await this.h.db
+        .updateTable('contacts')
+        .set({ name: null })
+        .where('account_id', '=', this.accountId)
+        .where((eb) => eb.or([eb('jid', 'in', aliases), eb('pn', 'in', aliases), eb('lid', 'in', aliases)]))
+        .execute()
+    }
+    if (name) {
+      await this.h.db.updateTable('chats').set({ name }).where('account_id', '=', this.accountId).where('jid', 'in', aliases).where('is_group', '=', 0).execute()
+    } else if (prev) {
+      await this.h.db
+        .updateTable('chats')
+        .set({ name: null })
+        .where('account_id', '=', this.accountId)
+        .where('jid', 'in', aliases)
+        .where('is_group', '=', 0)
+        .where('name', '=', prev)
+        .execute()
+    }
+  }
+
   // ---------------------------------------------------------------- groups
   async upsertGroups(groups: Partial<GroupMetadata>[]): Promise<void> {
     const rows = groups

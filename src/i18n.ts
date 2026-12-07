@@ -94,6 +94,7 @@ const EN: Record<string, string> = {
 - Messages are sent as the owner: confirm wording and recipient with the user before calling a send tool unless they explicitly asked you to send.
 - Use whatsapp_accounts to see which numbers are connected; pass "account" to pick a non-default number.
 - Voice messages (type audioMessage): read their transcript, or call whatsapp_transcribe_voice to know what was said.
+- Save a contact in the owner's WhatsApp address book with whatsapp_save_contact (phone number or JID, and the full name). remove: true takes it out. Confirm with the user first.
 - Every tool explained, with examples (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 - Reply to the user in their language.`,
   '@otp': '🔐 WhatsOps login code: *{0}*\nValid for 5 minutes. If you did not request it, ignore this message.',
@@ -113,6 +114,7 @@ const IT: Record<string, string> = {
 - I messaggi partono a nome del proprietario: conferma testo e destinatario con l'utente prima di usare uno strumento di invio, salvo che te l'abbia chiesto esplicitamente.
 - whatsapp_accounts mostra i numeri collegati; passa "account" per usare un numero diverso da quello predefinito.
 - Messaggi vocali (tipo audioMessage): leggi la trascrizione, oppure usa whatsapp_transcribe_voice per sapere cosa è stato detto.
+- Salva un contatto nella rubrica WhatsApp del proprietario con whatsapp_save_contact (numero o JID, e il nome completo). remove: true lo toglie. Conferma con l'utente prima.
 - Tutti gli strumenti spiegati, con esempi (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 - Rispondi all'utente nella sua lingua.`,
   '@otp': '🔐 Codice di accesso WhatsOps: *{0}*\nValido 5 minuti. Se non l’hai chiesto tu, ignora questo messaggio.',
@@ -157,6 +159,21 @@ const IT: Record<string, string> = {
   'Check number on WhatsApp': 'Verifica numero su WhatsApp',
   'Check whether a phone number has WhatsApp.': 'Verifica se un numero di telefono ha WhatsApp.',
   'Phone number in international format': 'Numero in formato internazionale',
+  'Save a contact': 'Salva un contatto',
+  'Save or update a person in the owner\'s WhatsApp address book so the name syncs to linked devices and, when the phone allows it, to the phone address book. Pass a phone number (E.164, with or without +) or a JID and the full name. remove: true takes the contact out of the address book. The result says whether the number is on WhatsApp. Confirm with the user first.':
+    'Salva o aggiorna una persona nella rubrica WhatsApp del proprietario, così il nome si sincronizza sui dispositivi collegati e, se il telefono lo consente, nella rubrica del telefono. Passa un numero (E.164, con o senza +) o un JID e il nome completo. remove: true toglie il contatto dalla rubrica. Il risultato dice se il numero è su WhatsApp. Conferma con l\'utente prima.',
+  'Phone number (E.164, with or without +) or a JID': 'Numero di telefono (E.164, con o senza +) o un JID',
+  'Full name to save in the address book': 'Nome completo da salvare in rubrica',
+  'First name (default: the first word of the full name)': 'Nome proprio (di default: la prima parola del nome completo)',
+  'Remove this contact from the address book': 'Togli questo contatto dalla rubrica',
+  'A name is required to save a contact': 'Serve un nome per salvare un contatto',
+  'The name is too long (max {0} characters)': 'Il nome è troppo lungo (massimo {0} caratteri)',
+  'The first name is too long (max {0} characters)': 'Il nome proprio è troppo lungo (massimo {0} caratteri)',
+  'Could not save the contact: {0}': 'Impossibile salvare il contatto: {0}',
+  'Could not remove the contact: {0}': 'Impossibile togliere il contatto: {0}',
+  'This WhatsApp connection cannot edit the address book': 'Questa connessione WhatsApp non può modificare la rubrica',
+  'No phone number is known for {0}. Use the phone number in international format.': 'Non conosco il numero di telefono di {0}. Usa il numero in formato internazionale.',
+  '{0} is not a person': '{0} non è una persona',
   'List groups': 'Elenca gruppi',
   'List the WhatsApp groups this number participates in.': 'Elenca i gruppi WhatsApp di cui fa parte questo numero.',
   'Filter by group name': 'Filtra per nome del gruppo',
