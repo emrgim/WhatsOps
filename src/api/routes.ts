@@ -521,6 +521,31 @@ export function registerRoutes(fastify: FastifyInstance, app: App): void {
   )
 
   f.post(
+    '/v1/messages/poll',
+    {
+      preHandler: guard('send'),
+      schema: {
+        ...tags('Send'),
+        summary: 'Send a native WhatsApp poll (question 1–255 characters, 2–12 options). selectableCount 0 means any number.',
+        body: z.object({
+          chat: z.string(),
+          question: z.string().min(1).max(255),
+          options: z.array(z.string().min(1).max(100)).min(2).max(12),
+          selectableCount: z.number().int().min(0).max(12).optional(),
+          account: acct,
+        }),
+      },
+    },
+    async (req) =>
+      app.svc.sendPoll(accountFor(app, P(req), req.body.account), {
+        chat: req.body.chat,
+        question: req.body.question,
+        options: req.body.options,
+        selectableCount: req.body.selectableCount,
+      }),
+  )
+
+  f.post(
     '/v1/messages/media',
     {
       preHandler: guard('send'),

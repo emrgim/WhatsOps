@@ -1,9 +1,13 @@
 import {
   BufferJSON,
+  decryptPollVote,
+  getAggregateVotesInPollMessage,
   getContentType,
+  getKeyAuthor,
   normalizeMessageContent,
   proto,
   toNumber,
+  updateMessageWithPollUpdate,
   type Chat,
   type ChatUpdate,
   type Contact,
@@ -16,6 +20,8 @@ import { now, upsertMany, type DbHandle } from '../db/index.js'
 import { bareJid, isGroupJid, isLidJid, isPnJid, userOf } from '../util.js'
 import { logger } from '../log.js'
 
+// pollUpdateMessage is a vote, not a chat line. Baileys 7 leaves its decrypt path commented out, so
+// recordPollVote decrypts it and merges the tally onto the poll. The vote itself is not stored.
 const SKIP_TYPES = new Set(['protocolMessage', 'senderKeyDistributionMessage', 'reactionMessage', 'pollUpdateMessage', 'messageContextInfo', 'keepInChatMessage', 'encReactionMessage'])
 const MEDIA_TYPES = new Set(['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'documentWithCaptionMessage', 'ptvMessage'])
 
@@ -51,15 +57,57 @@ export function messageText(content: proto.IMessage | null | undefined): string 
     (c.contactsArrayMessage ? `[contacts] ${c.contactsArrayMessage.displayName ?? ''}` : null) ||
     (c.locationMessage ? `[location] ${[c.locationMessage.name, c.locationMessage.address, `${c.locationMessage.degreesLatitude},${c.locationMessage.degreesLongitude}`].filter(Boolean).join(' · ')}` : null) ||
     (c.liveLocationMessage ? '[live location]' : null) ||
-    (c.pollCreationMessage || c.pollCreationMessageV3
-      ? `[poll] ${(c.pollCreationMessage || c.pollCreationMessageV3)?.name ?? ''}: ${((c.pollCreationMessage || c.pollCreationMessageV3)?.options ?? []).map((o) => o.optionName).join(' / ')}`
-      : null) ||
+    pollMessageText(c) ||
     c.buttonsResponseMessage?.selectedDisplayText ||
     c.listResponseMessage?.title ||
     c.templateButtonReplyMessage?.selectedDisplayText ||
     c.editedMessage?.message?.protocolMessage?.editedMessage?.conversation ||
     null
   )
+}
+
+function pollBody(content: proto.IMessage | null | undefined) {
+  if (!content) return null
+  return content.pollCreationMessage || content.pollCreationMessageV2 || content.pollCreationMessageV3 || null
+}
+
+/** Text of a poll. With `votes`, each option shows how many people picked it. */
+export function pollMessageText(content: proto.IMessage | null | undefined, votes?: { name: string; voters: string[] }[] | null): string | null {
+  const poll = pollBody(content)
+  if (!poll) return null
+  const counts = votes ? new Map(votes.map((v) => [v.name, v.voters.length])) : null
+  const options = (poll.options ?? []).map((o) => {
+    const name = o.optionName ?? ''
+    return counts ? `${name} (${counts.get(name) ?? 0})` : name
+  })
+  return `[poll] ${poll.name ?? ''}: ${options.join(' / ')}`
+}
+
+export type PollView = {
+  question: string
+  /** 0 means a person may pick any number of options. */
+  selectableCount: number
+  options: { name: string; voters: string[] }[]
+}
+
+/** Question, options and (when votes have been merged in) who picked each one. */
+export function pollInfo(raw: string | null | undefined, meId?: string): PollView | null {
+  if (!raw) return null
+  try {
+    const msg = parseMessage(raw)
+    const content = normalizeMessageContent(msg.message)
+    const poll = pollBody(content)
+    if (!poll || !content) return null
+    const tallies = getAggregateVotesInPollMessage({ message: content, pollUpdates: msg.pollUpdates }, meId)
+    const count = poll.selectableOptionsCount
+    return {
+      question: poll.name ?? '',
+      selectableCount: count == null ? 0 : toNumber(count as number),
+      options: tallies.filter((t) => t.name !== 'Unknown' || t.voters.length).map((t) => ({ name: t.name, voters: t.voters })),
+    }
+  } catch {
+    return null
+  }
 }
 
 export function serializeMessage(m: WAMessage): string {
@@ -346,7 +394,83 @@ export class WaStore {
       if (Object.keys(set).length) {
         await this.h.db.updateTable('messages').set(set).where('account_id', '=', this.accountId).where('chat_jid', '=', chat).where('id', '=', key.id).execute()
       }
+      if (u.update.pollUpdates?.length) {
+        await this.mergePollUpdates(chat, key.id, u.update.pollUpdates.filter((p): p is proto.IPollUpdate => !!p))
+      }
     }
+  }
+
+  /**
+   * Decrypt one incoming poll vote and merge it onto the poll.
+   * Baileys 7.0.0-rc14 comments out this path (`process-message.js`), so a `pollUpdateMessage`
+   * never becomes `messages.update`. The poll's `messageSecret` (stored with the creation message)
+   * is what `decryptPollVote` needs. A vote that arrives before the poll, or that was encrypted
+   * for a different creator/voter JID, is skipped.
+   */
+  async recordPollVote(m: WAMessage, meId: string): Promise<boolean> {
+    const upd = normalizeMessageContent(m.message)?.pollUpdateMessage
+    const creation = upd?.pollCreationMessageKey as WAMessageKey | null | undefined
+    if (!upd?.vote?.encPayload || !upd.vote.encIv || !creation?.id || !creation.remoteJid) return false
+    const chat = this.canonical(creation.remoteJid, creation.remoteJidAlt)
+    const row = await this.loadRow(chat, creation.id)
+    if (!row) {
+      logger.debug({ id: creation.id }, 'poll vote arrived before the poll')
+      return false
+    }
+    let parsed: WAMessage
+    try {
+      parsed = parseMessage(row.raw)
+    } catch {
+      return false
+    }
+    const content = normalizeMessageContent(parsed.message)
+    const secret = content?.messageContextInfo?.messageSecret
+    if (!content || !pollBody(content) || !secret) return false
+    const pollCreatorJid = getKeyAuthor(creation, meId)
+    const voterJid = getKeyAuthor(m.key, meId)
+    let vote: proto.Message.PollVoteMessage
+    try {
+      vote = decryptPollVote(
+        { encPayload: upd.vote.encPayload, encIv: upd.vote.encIv },
+        { pollEncKey: secret, pollCreatorJid, pollMsgId: creation.id, voterJid },
+      )
+    } catch (e) {
+      logger.debug({ err: String((e as Error)?.message ?? e), id: creation.id }, 'poll vote could not be decrypted')
+      return false
+    }
+    return this.mergePollUpdates(
+      chat,
+      creation.id,
+      [{ pollUpdateMessageKey: m.key, vote, senderTimestampMs: toNumber(upd.senderTimestampMs as number) || undefined }],
+      meId,
+    )
+  }
+
+  /** Merge already-decrypted votes onto a stored poll and refresh its text. One vote per sender; an empty vote clears that sender. */
+  async mergePollUpdates(chat: string, id: string, updates: proto.IPollUpdate[], meId?: string): Promise<boolean> {
+    const row = await this.loadRow(chat, id)
+    if (!row || !updates.length) return false
+    const msg = parseMessage(row.raw)
+    const content = normalizeMessageContent(msg.message)
+    if (!content || !pollBody(content)) return false
+    for (const pu of updates) updateMessageWithPollUpdate(msg, pu)
+    const text = pollMessageText(content, getAggregateVotesInPollMessage({ message: content, pollUpdates: msg.pollUpdates }, meId))
+    if (!text) return false
+    await this.h.db.updateTable('messages').set({ text, raw: serializeMessage(msg) }).where('account_id', '=', this.accountId).where('chat_jid', '=', row.chat_jid).where('id', '=', row.id).execute()
+    return true
+  }
+
+  async recordPollVotes(messages: WAMessage[], meId: string): Promise<number> {
+    let n = 0
+    for (const m of messages) {
+      if (!normalizeMessageContent(m.message)?.pollUpdateMessage) continue
+      try {
+        if (await this.recordPollVote(m, meId)) n++
+      } catch (e) {
+        logger.debug({ err: String((e as Error)?.message ?? e) }, 'poll vote skipped')
+      }
+    }
+    return n
   }
 
   async deleteMessages(keys: WAMessageKey[]): Promise<void> {

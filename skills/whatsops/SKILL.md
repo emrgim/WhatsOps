@@ -89,6 +89,7 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 12. Reply to the user in their language.
 13. **Group photo and pins.** `whatsapp_group_photo` sets or removes a group's icon (`photo` is an http(s) URL, a data: URL or base64; `remove: true` clears it). The number must be an admin. `whatsapp_pin_message` pins a message for `24h`, `7d` or `30d`, or unpins it (`action: "unpin"`). In a group the number must be an admin. Pass `text` instead of `message_id` to send that text and pin the new message.
 14. **Address book.** `whatsapp_save_contact` saves or updates a contact on WhatsApp (`phone` is E.164 with or without `+`, or a JID; `name` is the full name; `first_name` is optional). `remove: true` takes it out. The result includes the JID, the saved name and `onWhatsApp`. A number that is not on WhatsApp is not saved. The change syncs to the owner's linked devices. The phone's own address book is updated only when WhatsApp on that phone is allowed to change contacts (`saveOnPrimaryAddressbook`); this server does not write the phone's contacts database itself.
+15. **Polls.** `whatsapp_send_poll` sends a native poll. `question` is 1–255 characters. `options` is 2 to 12 different choices, each 1–100 characters. `selectable_count` defaults to 1; `0` means a person may pick any number. The result is the message id, the chat JID and a timestamp. Later votes are not separate messages: `whatsapp_get_messages` shows them on the poll (`poll.options`, each with `voters`, and counts in the text). A vote is missing when the poll is not stored here, or when WhatsApp encrypted it for a different JID than the one this server has.
 
 ## 5. Recipes
 
@@ -100,6 +101,7 @@ Expand-Archive -Force $env:TEMP\whatsops.zip "$HOME\.claude\skills"
 | "Reply to her last message" | `whatsapp_get_messages` (oldest → newest: the last one is the newest) → confirm → `whatsapp_send_text` with `reply_to` = its id |
 | "Send him the PDF" | confirm → `whatsapp_send_media` `type: "document"`, `url` or `base64`, `file_name` |
 | "Send my position" | `whatsapp_send_location` `latitude`, `longitude`, optional `name`, `address` |
+| "Send a poll to the group" | confirm the question and the options → `whatsapp_send_poll` `chat`, `question`, `options` (2–12), optional `selectable_count` (default 1; `0` = any number). Votes come back on that message in `whatsapp_get_messages` |
 | "What did the voice note say?" | `whatsapp_transcribe_voice` `message_id` (+ `chat`) |
 | "Who is in the group X?" | `whatsapp_get_group` `group: "X"` (or `whatsapp_list_groups` to find it) |
 | "Set this group's icon" | confirm → `whatsapp_group_photo` `group`, `photo` (http(s) URL, data: URL or base64) or `remove: true` |
@@ -164,6 +166,7 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | Tool | Scope | What it does |
 |---|---|---|
 | `whatsapp_send_text` | send | Send a WhatsApp text message as the owner. |
+| `whatsapp_send_poll` | send | Send a native WhatsApp poll as the owner. |
 | `whatsapp_send_media` | send | Send an image, video, audio/voice note, document or sticker from a public URL or base64. |
 | `whatsapp_send_location` | send | Send a location pin. |
 

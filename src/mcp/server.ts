@@ -492,6 +492,22 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
   )
 
   tool(
+    'whatsapp_send_poll',
+    'Send a poll',
+    'Send a native WhatsApp poll as the owner. The question is 1–255 characters. options are 2 to 12 different choices, each 1–100 characters. selectable_count is how many a person may pick (default 1; 0 means any number). Confirm the chat, the question and the options with the user first.',
+    'send',
+    {
+      chat: z.string().describe(L('Phone number (+971…), JID, group JID or exact chat name')),
+      question: z.string().min(1).max(255).describe(L('The question people vote on (1–255 characters)')),
+      options: z.array(z.string().min(1).max(100)).min(2).max(12).describe(L('The choices, 2 to 12, each 1–100 characters and all different')),
+      selectable_count: z.number().int().min(0).max(12).optional().describe(L('How many options one person may pick (default 1). 0 means any number.')),
+      account,
+    },
+    { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    async (a) => app.svc.sendPoll(acc(a.account), { chat: a.chat, question: a.question, options: a.options, selectableCount: a.selectable_count }),
+  )
+
+  tool(
     'whatsapp_send_media',
     'Send media',
     'Send an image, video, audio/voice note, document or sticker from a public URL or base64.',
