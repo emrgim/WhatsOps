@@ -63,6 +63,25 @@ function escLike(s: string): string {
 /** WhatsApp contact names are short; the first name defaults to the first word of the full name. */
 const CONTACT_NAME_MAX = 256
 
+const POLL_QUESTION_MAX = 255
+const POLL_OPTION_MAX = 100
+
+/** Question 1–255, 2–12 unique options of 1–100, selectableCount 0..options.length (0 = any number). */
+function pollContent(i: { question: string; options: string[]; selectableCount?: number }): { name: string; values: string[]; selectableCount: number } {
+  const name = i.question?.trim() ?? ''
+  if (!name || name.length > POLL_QUESTION_MAX) throw new AppError('POLL_QUESTION', 'The poll question must be 1–255 characters', 400)
+  const values = (i.options ?? []).map((o) => String(o).trim())
+  if (values.length < 2 || values.length > 12 || values.some((v) => !v || v.length > POLL_OPTION_MAX)) {
+    throw new AppError('POLL_OPTIONS', 'A poll needs 2 to 12 options, each 1–100 characters', 400)
+  }
+  if (new Set(values).size !== values.length) throw new AppError('POLL_OPTIONS_DUPLICATE', 'Poll options must all be different', 400)
+  const selectableCount = i.selectableCount ?? 1
+  if (!Number.isInteger(selectableCount) || selectableCount < 0 || selectableCount > values.length) {
+    throw new AppError('POLL_SELECTABLE', 'selectableCount must be a whole number from 0 to the number of options (0 means any number)', 400)
+  }
+  return { name, values, selectableCount }
+}
+
 function contactNames(full?: string, first?: string): { fullName: string; firstName: string } {
   const fullName = full?.trim() ?? ''
   if (!fullName) throw new AppError('CONTACT_NAME', 'A name is required to save a contact', 400)
@@ -674,6 +693,19 @@ export class WaService {
       const msg = await acc.sendRaw(jid, { text: i.text, ...(mentions.length ? { mentions } : {}) } as AnyMessageContent, quoted ? { quoted } : undefined)
       return { id: msg.key.id!, chat: jid, timestamp: new Date().toISOString(), status: 'sent' }
     })
+  }
+
+  /**
+   * Send a native WhatsApp poll. Baileys `sendMessage(jid, { poll: { name, values, selectableCount } })`.
+   * `selectableCount` 1 is one choice (`pollCreationMessageV3`); 0 means any number (`pollCreationMessage`).
+   * The outgoing message is stored by `sendRaw`, the same way as a text.
+   */
+  async sendPoll(acc: WaAccount, i: { chat: string; question: string; options: string[]; selectableCount?: number }) {
+    const poll = pollContent(i)
+    const jid = await this.prepareRecipient(acc, i.chat)
+    const msg = await acc.sendRaw(jid, { poll })
+    if (!msg.key?.id) throw new AppError('SEND_FAILED', 'WhatsApp did not return a message', 400)
+    return { id: msg.key.id, chat: jid, timestamp: new Date().toISOString(), status: 'sent' }
   }
 
   async fetchMedia(url: string): Promise<{ buf: Buffer; mimetype?: string; fileName?: string }> {

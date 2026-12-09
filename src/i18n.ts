@@ -95,6 +95,7 @@ const EN: Record<string, string> = {
 - Use whatsapp_accounts to see which numbers are connected; pass "account" to pick a non-default number.
 - Voice messages (type audioMessage): read their transcript, or call whatsapp_transcribe_voice to know what was said.
 - Save a contact in the owner's WhatsApp address book with whatsapp_save_contact (phone number or JID, and the full name). remove: true takes it out. Confirm with the user first.
+- Send a native poll with whatsapp_send_poll (question, 2 to 12 options, selectable_count 1 by default or 0 for any number). Confirm with the user first. Votes show up on that message in whatsapp_get_messages.
 - Every tool explained, with examples (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 - Reply to the user in their language.`,
   '@otp': '🔐 WhatsOps login code: *{0}*\nValid for 5 minutes. If you did not request it, ignore this message.',
@@ -115,6 +116,7 @@ const IT: Record<string, string> = {
 - whatsapp_accounts mostra i numeri collegati; passa "account" per usare un numero diverso da quello predefinito.
 - Messaggi vocali (tipo audioMessage): leggi la trascrizione, oppure usa whatsapp_transcribe_voice per sapere cosa è stato detto.
 - Salva un contatto nella rubrica WhatsApp del proprietario con whatsapp_save_contact (numero o JID, e il nome completo). remove: true lo toglie. Conferma con l'utente prima.
+- Invia un sondaggio nativo con whatsapp_send_poll (domanda, da 2 a 12 opzioni, selectable_count 1 di default oppure 0 per un numero qualsiasi). Conferma con l'utente prima. I voti compaiono su quel messaggio in whatsapp_get_messages.
 - Tutti gli strumenti spiegati, con esempi (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 - Rispondi all'utente nella sua lingua.`,
   '@otp': '🔐 Codice di accesso WhatsOps: *{0}*\nValido 5 minuti. Se non l’hai chiesto tu, ignora questo messaggio.',
@@ -238,6 +240,17 @@ const IT: Record<string, string> = {
   'Give a message id, or a text to send and pin': 'Indica l\'id di un messaggio, oppure un testo da inviare e fissare',
   'Say how long to pin it: 24h, 7d or 30d': 'Indica per quanto fissarlo: 24h, 7d o 30d',
   'Could not change the pin: {0}': 'Impossibile cambiare il fissaggio: {0}',
+  'Send a poll': 'Invia un sondaggio',
+  'Send a native WhatsApp poll as the owner. The question is 1–255 characters. options are 2 to 12 different choices, each 1–100 characters. selectable_count is how many a person may pick (default 1; 0 means any number). Confirm the chat, the question and the options with the user first.':
+    'Invia un sondaggio WhatsApp nativo a nome del proprietario. La domanda è di 1–255 caratteri. options sono da 2 a 12 scelte diverse, ciascuna di 1–100 caratteri. selectable_count è quante ne può scegliere una persona (predefinito 1; 0 significa un numero qualsiasi). Conferma prima chat, domanda e opzioni con l’utente.',
+  'The question people vote on (1–255 characters)': 'La domanda su cui si vota (1–255 caratteri)',
+  'The choices, 2 to 12, each 1–100 characters and all different': 'Le scelte, da 2 a 12, ciascuna di 1–100 caratteri e tutte diverse',
+  'How many options one person may pick (default 1). 0 means any number.': 'Quante opzioni può scegliere una persona (predefinito 1). 0 significa un numero qualsiasi.',
+  'The poll question must be 1–255 characters': 'La domanda del sondaggio deve essere di 1–255 caratteri',
+  'A poll needs 2 to 12 options, each 1–100 characters': 'Un sondaggio richiede da 2 a 12 opzioni, ciascuna di 1–100 caratteri',
+  'Poll options must all be different': 'Le opzioni del sondaggio devono essere tutte diverse',
+  'selectableCount must be a whole number from 0 to the number of options (0 means any number)':
+    'selectableCount deve essere un numero intero da 0 al numero di opzioni (0 significa un numero qualsiasi)',
   'Send text message': 'Invia messaggio di testo',
   'Send a WhatsApp text message as the owner. Confirm recipient and text with the user first.': 'Invia un messaggio di testo WhatsApp a nome del proprietario. Conferma prima destinatario e testo con l’utente.',
   'Phone number (+971…), JID, group JID or exact chat name': 'Numero (+971…), JID, JID di gruppo o nome esatto della chat',

@@ -2,7 +2,7 @@
 
 <!-- Generated from the MCP server by `npm run skill`: do not edit by hand. -->
 
-41 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
+42 tools. Scope = what the credential (API key or OAuth grant) needs: `read` or `send` (`admin` includes both). The WhatsApp tools take `account` (phone number or id of one of the owner's numbers; the default number when omitted).
 
 ## What the server tells every agent on connect
 
@@ -13,6 +13,7 @@
 > - Use whatsapp_accounts to see which numbers are connected; pass "account" to pick a non-default number.
 > - Voice messages (type audioMessage): read their transcript, or call whatsapp_transcribe_voice to know what was said.
 > - Save a contact in the owner's WhatsApp address book with whatsapp_save_contact (phone number or JID, and the full name). remove: true takes it out. Confirm with the user first.
+> - Send a native poll with whatsapp_send_poll (question, 2 to 12 options, selectable_count 1 by default or 0 for any number). Confirm with the user first. Votes show up on that message in whatsapp_get_messages.
 > - Every tool explained, with examples (Agent Skill): https://raw.githubusercontent.com/emrgim/WhatsOps/main/skills/whatsops/SKILL.md
 > - Reply to the user in their language.
 
@@ -294,6 +295,20 @@ Send a WhatsApp text message as the owner. Confirm recipient and text with the u
 | `reply_to` | string | no | Message id to quote |
 | `mentions` | string[] | no | Phone numbers/JIDs to @mention (groups) |
 | `idempotency_key` | string | no | Same key = sent at most once |
+| `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
+
+### `whatsapp_send_poll` — Send a poll
+
+Scope `send` · changes WhatsApp
+
+Send a native WhatsApp poll as the owner. The question is 1–255 characters. options are 2 to 12 different choices, each 1–100 characters. selectable_count is how many a person may pick (default 1; 0 means any number). Confirm the chat, the question and the options with the user first.
+
+| Parameter | Type | Required | Meaning |
+|---|---|---|---|
+| `chat` | string | yes | Phone number (+971…), JID, group JID or exact chat name |
+| `question` | string (1–255 chars) | yes | The question people vote on (1–255 characters) |
+| `options` | string (1–100 chars)[] (2–12) | yes | The choices, 2 to 12, each 1–100 characters and all different |
+| `selectable_count` | integer 0–12 | no | How many options one person may pick (default 1). 0 means any number. |
 | `account` | string | no | WhatsApp account id or phone number to use. Omit for the default account (see whatsapp_accounts). |
 
 ### `whatsapp_send_media` — Send media

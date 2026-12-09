@@ -1,6 +1,7 @@
 import makeWASocket, {
   DisconnectReason,
   fetchLatestBaileysVersion,
+  jidNormalizedUser,
   makeCacheableSignalKeyStore,
   type WASocket,
   type WAVersion,
@@ -21,7 +22,7 @@ import { attachProbe, captureLocationKey, PROBE_ON, probeActiveShares, probeSubs
 import { cleanName, isBuiltInFilter, linkLabel, listLabels, saveLabel } from './labels.js'
 import { cardProgress, collectCards, localDay, quotaFor } from './contact-cards.js'
 import { recordStatusReaction, recordStatusReceipt, saveStatus, STATUS_JID, statusFromMessage, statusReactionFromMessage } from './statuses.js'
-import { audioInfo, WaStore } from './store.js'
+import { audioInfo, pollInfo, WaStore } from './store.js'
 
 // what statuses of others normally carry (not logged)
 const COMMON_STATUS_PARTS = new Set(['imageMessage', 'videoMessage', 'extendedTextMessage', 'conversation', 'audioMessage', 'stickerMessage', 'reactionMessage', 'protocolMessage', 'senderKeyDistributionMessage', 'messageContextInfo'])
@@ -294,6 +295,7 @@ export class WaAccount {
           if (contacts?.length) await this.store.upsertContacts(contacts)
           if (chats?.length) await this.store.upsertChats(chats)
           const rows = messages?.length ? await this.store.upsertMessages(messages) : []
+          await this.keepPollVotes(messages)
           this.history = { progress: progress ?? this.history.progress, messages: this.history.messages + rows.length, syncType: syncType ?? null, at: now() }
           this.ctx.bus.publish('history.sync', this.row.id, { chats: chats?.length ?? 0, contacts: contacts?.length ?? 0, messages: rows.length, progress, syncType })
         }
@@ -314,6 +316,7 @@ export class WaAccount {
           }
           if (PROBE_ON) for (const m of messages) void captureLocationKey(sock.signalRepository, m, this.row.id).catch(() => undefined)
           const rows = await this.store.upsertMessages(messages)
+          await this.keepPollVotes(messages)
           if (this.missingName()) {
             const own = messages.find((m) => m.key.fromMe && m.pushName && !BAD_NAMES.has(m.pushName))
             if (own?.pushName) await this.onProfileName(own.pushName, 'whatsapp')
@@ -906,6 +909,7 @@ export class WaAccount {
     const isGroup = r.chat_jid.endsWith('@g.us')
     // voice notes: length and flag, so agents know there is something to listen to (whatsapp_transcribe_voice)
     const audio = r.type === 'audioMessage' ? audioInfo(r.raw) : null
+    const poll = r.type.startsWith('pollCreation') ? pollInfo(r.raw, this.row.me_jid ? jidNormalizedUser(this.row.me_jid) : undefined) : null
     return {
       id: r.id,
       chat: r.chat_jid,
@@ -922,7 +926,15 @@ export class WaAccount {
       hasMedia: ['imageMessage', 'videoMessage', 'audioMessage', 'documentMessage', 'stickerMessage', 'documentWithCaptionMessage', 'ptvMessage'].includes(r.type),
       status: r.status,
       ...(audio ? { seconds: audio.seconds, voiceNote: audio.voiceNote } : {}),
+      ...(poll ? { poll } : {}),
     }
+  }
+
+  /** Votes arrive as pollUpdateMessage. Baileys does not decrypt them in this version; the store does, onto the poll. */
+  private async keepPollVotes(messages: WAMessage[] | undefined): Promise<void> {
+    if (!messages?.length) return
+    const me = jidNormalizedUser(this.row.me_jid || this.sock?.user?.id || '')
+    await this.store.recordPollVotes(messages, me)
   }
 
   async sendRaw(jid: string, content: Parameters<WASocket['sendMessage']>[1], opts?: Parameters<WASocket['sendMessage']>[2]): Promise<WAMessage> {

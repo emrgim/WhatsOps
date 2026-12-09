@@ -26,7 +26,7 @@ export const TOOL_SECTIONS: [string, string[]][] = [
   ['Read chats and messages', ['whatsapp_list_chats', 'whatsapp_get_messages', 'whatsapp_search_messages', 'whatsapp_download_media', 'whatsapp_transcribe_voice']],
   ['Contacts and groups', ['whatsapp_find_contact', 'whatsapp_check_number', 'whatsapp_save_contact', 'whatsapp_list_groups', 'whatsapp_get_group']],
   ['Manage groups', ['whatsapp_create_group', 'whatsapp_group_participants', 'whatsapp_group_settings', 'whatsapp_group_photo', 'whatsapp_group_invite', 'whatsapp_join_group', 'whatsapp_leave_group']],
-  ['Send', ['whatsapp_send_text', 'whatsapp_send_media', 'whatsapp_send_location']],
+  ['Send', ['whatsapp_send_text', 'whatsapp_send_poll', 'whatsapp_send_media', 'whatsapp_send_location']],
   ['Statuses (stories)', ['whatsapp_post_status', 'whatsapp_status_views']],
   ['Act on messages and chats', ['whatsapp_react', 'whatsapp_mark_read', 'whatsapp_edit_message', 'whatsapp_delete_message', 'whatsapp_pin_message', 'whatsapp_set_disappearing']],
   ['Labels (WhatsApp Business)', ['whatsapp_list_labels', 'whatsapp_label_chat']],
@@ -35,7 +35,7 @@ export const TOOL_SECTIONS: [string, string[]][] = [
   ['WhatsOps itself', ['whatsops_feedback']],
 ]
 
-type Schema = { type?: string | string[]; enum?: unknown[]; items?: Schema; anyOf?: Schema[]; const?: unknown; minimum?: number; maximum?: number; minLength?: number; maxLength?: number; minItems?: number; description?: string; properties?: Record<string, Schema>; required?: string[] }
+type Schema = { type?: string | string[]; enum?: unknown[]; items?: Schema; anyOf?: Schema[]; const?: unknown; minimum?: number; maximum?: number; minLength?: number; maxLength?: number; minItems?: number; maxItems?: number; description?: string; properties?: Record<string, Schema>; required?: string[] }
 export type ToolInfo = { name: string; title?: string; description?: string; inputSchema: Schema; annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean }; scope: string }
 
 /** The tools exactly as an agent sees them on connect (English), plus the scope each one needs. */
@@ -57,7 +57,13 @@ const firstSentence = (s = '') => (s.match(/^.*?[.!?](\s|$)/)?.[0] ?? s).trim()
 function typeOf(s: Schema): string {
   if (s.enum) return s.enum.map((v) => JSON.stringify(v)).join(' | ')
   if (s.anyOf) return s.anyOf.map((x) => (x.const !== undefined ? JSON.stringify(x.const) : typeOf(x))).join(' | ')
-  if (s.type === 'array') return `${s.items ? typeOf(s.items) : 'any'}[]${s.minItems ? ` (at least ${s.minItems})` : ''}`
+  if (s.type === 'array') {
+    const item = `${s.items ? typeOf(s.items) : 'any'}[]`
+    if (s.minItems && s.maxItems) return `${item} (${s.minItems}–${s.maxItems})`
+    if (s.minItems) return `${item} (at least ${s.minItems})`
+    if (s.maxItems) return `${item} (at most ${s.maxItems})`
+    return item
+  }
   const t = Array.isArray(s.type) ? s.type.join(' | ') : s.type ?? 'any'
   const max = s.maximum !== undefined && s.maximum < Number.MAX_SAFE_INTEGER ? s.maximum : undefined
   const range = max !== undefined ? ` ${s.minimum ?? ''}–${max}` : s.minimum !== undefined ? ` ≥ ${s.minimum}` : ''
