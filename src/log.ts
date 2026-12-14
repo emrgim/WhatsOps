@@ -169,3 +169,13 @@ export function onLog(fn: (e: LogEntry) => void): () => void {
   listeners.add(fn)
   return () => listeners.delete(fn)
 }
+
+/**
+ * Log level of an API answer. Only 500 (an error WhatsOps did not expect) is an error, and so a
+ * malfunction report; 502/503/504 are answered on purpose with a code when WhatsApp, the network or
+ * the transcriber failed (the caller can try again), so they are warnings like any 4xx.
+ */
+export function apiLogLevel(status: number): 'error' | 'warn' | 'info' {
+  if (status >= 500 && status !== 502 && status !== 503 && status !== 504) return 'error'
+  return status >= 400 ? 'warn' : 'info'
+}
