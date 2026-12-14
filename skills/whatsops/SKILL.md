@@ -235,6 +235,10 @@ Scope `read` = reads only; `send` = changes WhatsApp or another system. The para
 | `LABELS_BUSINESS_ONLY` | Labels need a WhatsApp Business number | — |
 | `STT_OFF`, `STT_LOCAL_MISSING` | Voice transcription is off or not installed | The owner: **Settings → Voice** |
 | `MEDIA_TOO_LARGE`, `MEDIA_FETCH_FAILED` | The file is too big, or its URL could not be read | A smaller file, or `base64` |
+| `MEDIA_UPLOAD_FAILED` | WhatsApp's media servers refused the file on every host, even after WhatsOps tried once more. Nothing was sent | Try again in a few minutes; do not assume it went out |
+| `CONNECTION_LOST`, `WA_TIMEOUT` | The connection to WhatsApp dropped, or WhatsApp did not answer in time | Read-only calls: try again in a few seconds. Sends: check with `whatsapp_get_messages` before sending again |
+| `WA_FORBIDDEN`, `WA_NOT_FOUND`, `WA_REFUSED`, `WA_RATE_LIMITED` | WhatsApp itself refused (e.g. the number is no longer in that group, the group is gone, too many requests) | Tell the user; after `WA_RATE_LIMITED` wait before trying again |
+| `STT_TIMEOUT`, `STT_FAILED` | The transcriber stopped producing text for too long, or failed | Try once more later; the owner can pick a smaller model in **Settings → Voice** |
 
 ## 8. Beyond MCP
 

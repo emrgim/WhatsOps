@@ -9,6 +9,7 @@ import type { Principal } from '../security/auth.js'
 import { publicOrigin } from '../security/auth.js'
 import { localizeError, reqLang, tr, type Lang } from '../i18n.js'
 import { AppError } from '../util.js'
+import { waError } from '../wa/errors.js'
 import { LEVEL_TYPES } from '../plugins/currentrms.js'
 
 type ToolResult = { content: ({ type: 'text'; text: string } | { type: 'image'; data: string; mimeType: string } | { type: 'audio'; data: string; mimeType: string })[]; isError?: boolean }
@@ -59,8 +60,9 @@ export function buildMcpServer(app: App, p: Principal, origin: string, lang: Lan
         if (r && typeof r === 'object' && 'content' in (r as object) && Array.isArray((r as ToolResult).content)) return r
         return ok(r)
       } catch (e) {
-        const msg = e instanceof AppError ? `${e.code}: ${localizeError(e, lang)}` : `ERROR: ${String((e as Error)?.message ?? e)}`
-        if (!(e instanceof AppError)) logger.warn({ tool: name, err: String((e as Error)?.stack ?? e) }, 'tool failed')
+        const known = e instanceof AppError ? e : waError(e)
+        const msg = known ? `${known.code}: ${localizeError(known, lang)}` : `ERROR: ${String((e as Error)?.message ?? e)}`
+        if (!known) logger.warn({ tool: name, err: String((e as Error)?.stack ?? e) }, 'tool failed')
         return { isError: true, content: [{ type: 'text', text: msg }] }
       }
     }) as never)
