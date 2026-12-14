@@ -21,6 +21,7 @@ import { useDbAuthState, wipeAuth } from './auth.js'
 import { attachProbe, captureLocationKey, PROBE_ON, probeActiveShares, probeSubscribe } from './live-location-probe.js'
 import { cleanName, isBuiltInFilter, linkLabel, listLabels, saveLabel } from './labels.js'
 import { cardProgress, collectCards, localDay, quotaFor } from './contact-cards.js'
+import { waError, withUploadRetry } from './errors.js'
 import { recordStatusReaction, recordStatusReceipt, saveStatus, STATUS_JID, statusFromMessage, statusReactionFromMessage } from './statuses.js'
 import { audioInfo, pollInfo, WaStore } from './store.js'
 
@@ -63,6 +64,8 @@ export type ProfileRow = { account_id: string; about: string | null; photo: stri
 const BAD_NAMES = new Set(['', 'unknown', '~'])
 const PROFILE_EVERY = 10 * 60_000
 const PHOTO_EVERY = 60 * 60_000
+/** wait before the second try of a media upload that failed on every host */
+const UPLOAD_RETRY_MS = 5_000
 
 // ------------------------------------------------------------------ WA version
 let cachedVersion: { v: WAVersion; at: number } | null = null
@@ -151,6 +154,8 @@ export class WaAccount {
   private reconnectTimer?: ReturnType<typeof setTimeout>
   private pairing?: { method: 'qr' | 'code'; phone?: string; requested?: boolean }
   private generation = 0
+  /** wait before the second try of a failed media upload (tests shorten it) */
+  uploadRetryMs = UPLOAD_RETRY_MS
 
   constructor(
     public row: AccountRow,
@@ -365,7 +370,7 @@ export class WaAccount {
         if (events['group-participants.update']) {
           const { id, action, participants } = events['group-participants.update']
           this.groupCache.del(id)
-          void this.refreshGroup(id)
+          void this.refreshGroupQuietly(id)
           // internal (plugins): who joined / left / changed role
           this.ctx.bus.publish(
             'group.participants',
@@ -432,7 +437,7 @@ export class WaAccount {
       }
       setTimeout(refresh, 6000).unref()
       setTimeout(() => {
-        if (gen === this.generation && this.state === 'open') void this.refreshGroups()
+        if (gen === this.generation && this.state === 'open') void this.refreshGroups().catch((e) => logger.warn({ account: this.row.id, err: String((e as Error)?.message ?? e) }, 'group list not refreshed'))
       }, 8000).unref()
       setTimeout(() => {
         if (gen === this.generation && this.state === 'open') void this.readLabelsOnce()
@@ -870,6 +875,21 @@ export class WaAccount {
     return g
   }
 
+  /**
+   * Re-read a group in the background (after a member change). It never rejects: when this number was
+   * removed from the group or the group was deleted WhatsApp answers 403 forbidden / 404 item-not-found,
+   * which is not a WhatsOps malfunction (it used to escape as an unhandled rejection).
+   */
+  async refreshGroupQuietly(jid: string): Promise<void> {
+    try {
+      await this.refreshGroup(jid)
+    } catch (e) {
+      const known = waError(e)
+      const gone = known && (known.status === 403 || known.status === 404)
+      logger[gone ? 'info' : 'warn']({ account: this.row.id, group: jid, err: String((e as Error)?.message ?? e) }, gone ? 'group no longer readable (left, removed or deleted)' : 'group not refreshed')
+    }
+  }
+
   /** Resolve and validate a recipient; checks onWhatsApp for phone numbers. */
   async resolveRecipient(jid: string): Promise<string> {
     if (!jid.endsWith('@s.whatsapp.net')) return jid
@@ -939,8 +959,13 @@ export class WaAccount {
 
   async sendRaw(jid: string, content: Parameters<WASocket['sendMessage']>[1], opts?: Parameters<WASocket['sendMessage']>[2]): Promise<WAMessage> {
     return this.limiter.run(jid, async () => {
-      const sock = this.requireOpen()
-      const msg = await sock.sendMessage(jid, content, opts)
+      // media is uploaded before anything is sent: when every media host refused it, nothing went out,
+      // so one more try (with a fresh media connection) is safe and saves most flaky-network failures
+      const msg = await withUploadRetry(() => this.requireOpen().sendMessage(jid, content, opts), {
+        delayMs: this.uploadRetryMs,
+        beforeRetry: async () => this.sock?.refreshMediaConn(true),
+        onRetry: () => logger.warn({ account: this.row.id }, 'media upload failed on all hosts, trying once more'),
+      })
       if (!msg) throw new AppError('SEND_FAILED', 'WhatsApp did not return a message', 400)
       await this.store.upsertMessages([msg])
       return msg
