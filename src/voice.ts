@@ -126,19 +126,33 @@ for line in sys.stdin:
     try:
         m = get(job.get("model") or "small")
         kw = {"language": job["lang"]} if job.get("lang") else {}
+        def run(**extra):
+            segs, info = m.transcribe(job["file"], **extra, **kw)
+            out = []
+            for s in segs:
+                out.append(s.text.strip())
+                # still working: WhatsOps measures the time limit from the last sign of life
+                print(json.dumps({"id": job["id"], "progress": round(s.end, 1)}), flush=True)
+            return out, info
         try:
-            segs, info = m.transcribe(job["file"], vad_filter=True, **kw)
-            segs = list(segs)
+            segs, info = run(vad_filter=True)
         except Exception:
-            segs, info = m.transcribe(job["file"], **kw)
-            segs = list(segs)
-        text = " ".join(s.text.strip() for s in segs).strip()
+            segs, info = run()
+        text = " ".join(segs).strip()
         print(json.dumps({"id": job["id"], "text": text, "language": info.language, "duration": info.duration}), flush=True)
     except Exception as e:
         print(json.dumps({"id": job.get("id"), "error": str(e)[:500]}), flush=True)
 `
 
-type Job = { resolve: (v: { text: string; language: string | null; duration: number | null }) => void; reject: (e: Error) => void; timer: ReturnType<typeof setTimeout> }
+type Job = {
+  resolve: (v: { text: string; language: string | null; duration: number | null }) => void
+  reject: (e: Error) => void
+  timer: ReturnType<typeof setTimeout>
+  /** the worker process the job was written to: only its own exit fails the job */
+  proc: ChildProcessWithoutNullStreams
+  /** a segment came out: the time limit starts again */
+  alive?: () => void
+}
 
 export class LocalWorker {
   private proc: ChildProcessWithoutNullStreams | null = null
@@ -175,7 +189,7 @@ export class LocalWorker {
         while ((i = this.buf.indexOf('\n')) >= 0) {
           const line = this.buf.slice(0, i)
           this.buf = this.buf.slice(i + 1)
-          let msg: { ready?: boolean; id?: string; text?: string; language?: string; duration?: number; error?: string }
+          let msg: { ready?: boolean; id?: string; text?: string; language?: string; duration?: number; error?: string; progress?: number }
           try {
             msg = JSON.parse(line)
           } catch {
@@ -188,6 +202,10 @@ export class LocalWorker {
           }
           const job = msg.id ? this.jobs.get(msg.id) : undefined
           if (!job) continue
+          if (msg.progress !== undefined && msg.text === undefined && msg.error === undefined) {
+            job.alive?.()
+            continue
+          }
           this.jobs.delete(msg.id!)
           clearTimeout(job.timer)
           if (msg.error) job.reject(new AppError('STT_FAILED', 'Transcription failed: {0}', 502, [msg.error]))
@@ -206,6 +224,8 @@ export class LocalWorker {
         }
         const err = new AppError('STT_FAILED', 'Transcription failed: {0}', 502, [why])
         for (const [id, j] of this.jobs) {
+          // a worker stopped earlier (time limit, idle, new model) can exit after the next one took over
+          if (j.proc !== proc) continue
           clearTimeout(j.timer)
           j.reject(err)
           this.jobs.delete(id)
@@ -225,7 +245,7 @@ export class LocalWorker {
         onTimeout()
         reject(new AppError('STT_TIMEOUT', 'Transcription took too long', 504))
       }, timeoutMs)
-      this.jobs.set(id, { resolve: resolve as never, reject, timer })
+      this.jobs.set(id, { resolve: resolve as never, reject, timer, proc: this.proc! })
       this.proc!.stdin.write(JSON.stringify({ id, ...payload }) + '\n')
     })
   }
@@ -256,18 +276,29 @@ export class LocalWorker {
     return p
   }
 
+  /**
+   * Transcribe one file. `timeoutMs` is the time allowed without any sign of life: every segment the
+   * model finishes starts it again (a busy or swapping server is slow, not stuck); `timeoutMs` × 4 in all.
+   */
   async run(file: string, model: string, lang: string | null, timeoutMs: number) {
     await this.load(model)
     if (this.idle) clearTimeout(this.idle)
     const id = crypto.randomUUID()
+    const proc = this.proc!
+    const started = Date.now()
     const res = await new Promise<{ text: string; language: string | null; duration: number | null }>((resolve, reject) => {
-      const timer = setTimeout(() => {
+      const expire = () => {
         this.jobs.delete(id)
         reject(new AppError('STT_TIMEOUT', 'Transcription took too long', 504))
-        this.stop() // a stuck model: start again next time
-      }, timeoutMs)
-      this.jobs.set(id, { resolve, reject, timer })
-      this.proc!.stdin.write(JSON.stringify({ id, file, model, lang }) + '\n')
+        if (this.proc === proc) this.stop() // a stuck model: start again next time
+      }
+      const job: Job = { resolve, reject, timer: setTimeout(expire, timeoutMs), proc }
+      job.alive = () => {
+        clearTimeout(job.timer)
+        job.timer = setTimeout(expire, Math.max(0, Math.min(timeoutMs, started + timeoutMs * 4 - Date.now())))
+      }
+      this.jobs.set(id, job)
+      proc.stdin.write(JSON.stringify({ id, file, model, lang }) + '\n')
     })
     const idle = setTimeout(() => this.stop(), WORKER_IDLE_MS)
     idle.unref()
@@ -443,7 +474,7 @@ export class VoiceService {
   async transcribeAudio(buf: Buffer, mimetype: string, seconds: number | null): Promise<{ text: string; language: string | null; duration: number | null }> {
     const e = this.cfg.engine
     if (e === 'off') throw new AppError('STT_OFF', 'Voice transcription is off: choose an engine in Settings → Voice', 409)
-    // ~ realtime on a slow CPU, plus model loading; at least 3 minutes
+    // time allowed without progress (each finished segment restarts it): ~3x the length, at least 3 minutes
     const timeoutMs = Math.max(180_000, (seconds ?? 120) * 3_000)
     if (e === 'api') return this.viaApi(buf, mimetype, timeoutMs)
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'whatsops-voice-'))

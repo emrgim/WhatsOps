@@ -11,7 +11,7 @@ import { hasZodFastifySchemaValidationErrors, jsonSchemaTransform, serializerCom
 import { BUILD, VERSION, config, currentDbUrl, ensureDataDir } from './config.js'
 import { maskDbUrl, migrate, openDb } from './db/index.js'
 import { EventBus, WebhookDispatcher } from './events.js'
-import { logger } from './log.js'
+import { apiLogLevel, logger } from './log.js'
 import { Settings } from './settings.js'
 import { AccountManager } from './wa/manager.js'
 import { WaService } from './wa/service.js'
@@ -20,6 +20,7 @@ import { OAuthServer } from './security/oauth.js'
 import { registerRoutes } from './api/routes.js'
 import { AppError } from './util.js'
 import { localizeError, reqLang, setServerLanguage, tr } from './i18n.js'
+import { waError } from './wa/errors.js'
 import { primeTheme } from './theme.js'
 import type { App } from './app.js'
 import { Reports, recordCrashSync } from './reports.js'
@@ -135,7 +136,9 @@ async function main() {
   fastify.get('/openapi.json', { schema: { hide: true } }, async () => fastify.swagger())
 
   fastify.setErrorHandler((err, req, reply) => {
-    if (err instanceof AppError) return reply.code(err.status).send({ error: { code: err.code, message: localizeError(err, reqLang(req)) } })
+    // WhatsApp/network trouble (Baileys errors) gets its own code and status, not "Internal error"
+    const known = err instanceof AppError ? err : waError(err)
+    if (known) return reply.code(known.status).send({ error: { code: known.code, message: localizeError(known, reqLang(req)) } })
     if (hasZodFastifySchemaValidationErrors(err)) return reply.code(400).send({ error: { code: 'VALIDATION', message: err.message } })
     const e = err as { statusCode?: number; code?: string; message?: string }
     if (e.statusCode && e.statusCode < 500) return reply.code(e.statusCode).send({ error: { code: e.code ?? 'BAD_REQUEST', message: e.message } })
@@ -204,7 +207,7 @@ async function main() {
       return
     }
     if (!/^\/(v1|auth|oauth)\//.test(url)) return
-    const level = reply.statusCode >= 500 ? 'error' : reply.statusCode >= 400 ? 'warn' : 'info'
+    const level = apiLogLevel(reply.statusCode)
     logger[level]({ mod: 'api', status: reply.statusCode, ms }, `${req.method} ${url}`)
   })
 
